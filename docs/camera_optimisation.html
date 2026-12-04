@@ -1,0 +1,447 @@
+<meta charset="utf-8">
+<title>RCSA Camera Optimisation</title>
+<style>
+  @page { size: letter; margin: 0.85in 0.9in; }
+  html { font-size: 11pt; }
+  body { font-family: "Times New Roman", Times, serif; line-height: 1.45; color: #000;
+         counter-reset: fig; }
+  h1 { font-size: 19pt; margin: 0 0 4pt; }
+  .meta { font-size: 9.5pt; color: #555; margin: 0 0 15pt;
+          border-bottom: 1.5px solid #000; padding-bottom: 9pt; }
+  h2 { font-size: 13.5pt; margin: 17pt 0 6pt; page-break-after: avoid;
+       border-bottom: 0.75px solid #999; padding-bottom: 3pt; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; page-break-after: avoid; }
+  p { margin: 0 0 7pt; text-align: justify; }
+  ul, ol { margin: 0 0 8pt; padding-left: 19pt; }
+  li { margin-bottom: 4pt; text-align: justify; }
+  code { font-family: "Courier New", monospace; font-size: 9.5pt;
+         white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; margin: 8pt 0 12pt;
+          font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 0.75px solid #777; padding: 4pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #ececec; font-weight: bold; }
+  figure { margin: 10pt 0 12pt; page-break-inside: avoid; text-align: center; }
+  figure img { width: 78%; }
+  figcaption { font-size: 9.5pt; text-align: left; margin-top: 1pt; color: #222; }
+  figcaption::before { counter-increment: fig; content: "Figure " counter(fig) ". ";
+                       font-weight: bold; }
+  .callout { border-left: 2.5px solid #333; padding: 6pt 0 6pt 11pt; margin: 10pt 0;
+             background: #f6f6f6; page-break-inside: avoid; }
+  .callout p:last-child { margin-bottom: 0; }
+  .refs { font-size: 9pt; }
+  .refs li { margin-bottom: 4pt; }
+  .q { font-style: italic; color: #333; margin: 0 0 9pt; }
+  .src { font-size: 9pt; color: #555; }
+</style>
+
+<h1>RCSA Camera Optimisation</h1>
+<p class="meta">Answers to three questions: how to move the cameras and add stereo depth so the 3D
+reconstruction is better and metric, whether two monocular cameras can give stereo depth, and what
+else yields distance without LiDAR. 15 November 2026.<br>
+<strong>Sourcing:</strong> every figure quoted below is either measured in this repository (cited by
+file), published by a named source (cited by identifier), or flagged explicitly as an open question.
+Nothing is asserted from inference.</p>
+
+<h2>1. How should the camera setup change?</h2>
+
+<p><strong>The goal.</strong> Improve the 3D reconstruction by moving the cameras and adding stereo
+depth, so that every plant is reconstructed in metric units and from enough sides to judge
+harvestability. Each option below is therefore scored in this order: <em>which faces of the plant it
+sees</em>, <em>whether it gives metric depth</em>, and <em>whether its views overlap</em> so they
+can be registered as one reconstruction.</p>
+
+<h3>What the current rig sees</h3>
+
+<p><strong>The ground cameras look sideways, not forward.</strong> Expressing each camera's motion
+in its own frame (camera centres from <code>work/cabbage_360/cam*/frames.npz</code>) gives the
+angle between where it looks and where the robot goes: <strong>92&deg;</strong> for cam1 (IQR
+82&ndash;103&deg;) and <strong>92&deg;</strong> for cam2 (IQR 81&ndash;107&deg;), with the
+robot's motion running horizontally across both images in opposite directions. The top-down
+camera's motion runs vertically through its image. <code>work/cabbage_360/rig.json</code> agrees
+independently: cam1 and cam2 are <strong>175.2&deg;</strong> apart, and <strong>106.8&deg;</strong>
+and <strong>75.3&deg;</strong> from the top-down camera.</p>
+
+<table>
+  <tr><th style="width:18%">Camera</th><th>Top</th><th>Left side</th><th>Right side</th>
+      <th>Front</th><th>Back</th></tr>
+  <tr><td>top-down</td><td>yes</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr>
+  <tr><td>cam1</td><td>&mdash;</td><td>yes</td><td>&mdash;</td><td>grazing</td><td>grazing</td></tr>
+  <tr><td>cam2</td><td>&mdash;</td><td>&mdash;</td><td>yes</td><td>grazing</td><td>grazing</td></tr>
+</table>
+
+<p>"Front" here is the face of the plant the robot drives toward, and "back" the face it leaves
+behind. Nothing on the rig looks along the row. The only view of those faces comes from the edge of
+a side camera's frame as the robot passes: with fields of view of 55&deg; (cam1) and 45&deg; (cam2),
+a side camera never sees a plant more than 22&ndash;28&deg; off perpendicular, so the front and
+back are seen at 62&deg; or more from head-on. These fields of view are VGGT's own predictions (the
+rig has never been calibrated; see below), so treat them as approximate.</p>
+
+<figure>
+  <img src="rig_current.png" alt="Current rig">
+  <figcaption><strong>The current rig.</strong> Left: from above, robot travelling up the page;
+  each camera is drawn on the side of the plant it sees. Right: from the side, robot travelling
+  right; cam1 and cam2 are not drawn because they look straight into and out of the page. No camera
+  faces the front or back of the plant.</figcaption>
+</figure>
+
+<p><strong>Most plants are seen from one direction only.</strong> Of 190 plants, 93 are seen only
+from the top, 61 only by cam1 and 22 only by cam2. Fourteen are seen by two cameras and none by all
+three (<code>work/cabbage_360/fused/plants.json</code>). So <strong>176 of 190 (93%)</strong> are
+reconstructed from a single side.</p>
+
+<p><strong>Why that blocks harvestability.</strong> On the 190-plant fused cabbage field the result
+was <strong>154 NOT_READY, 36 CONFUSED, 0 READY</strong>, and <code>README.md</code> is explicit
+that the zero is not a horticultural finding: both head-diameter criteria were <em>blocked</em> on
+all 190 plants, so <span style="font-variant:small-caps">ready</span> was unreachable rather than
+rare. A single viewpoint under-measures the dimension it looks along. Median height-to-footprint is
+<strong>0.556</strong> for plants a side camera saw against <strong>0.385</strong> for top-only
+plants (<code>work/cabbage_360/fused/plant_features.json</code>; <code>results/harvest/criteria.md:39</code>
+carries the current pair, superseding the 0.77 in <code>README.md:137</code>).</p>
+
+<div class="callout">
+<p><strong>Why size is blocked twice, not once.</strong> <code>README.md</code> records that
+<code>SCALE</code> being unset is only half the problem: "median plant footprint is 0.166 against a
+median neighbour spacing of 0.086 — the boxes are <strong>1.94&times;</strong> wider than the gap to
+the next plant, which no real plant can be. The extents have taken in neighbouring foliage, so
+setting <code>SCALE</code> would buy confident wrong diameters rather than right ones." Metric depth
+fixes the units. Seeing a plant from more sides fixes the extents. Both are needed.</p>
+</div>
+
+<p><strong>Why the front cameras must be high and angled down.</strong> That same 1.94&times; ratio
+means neighbouring canopies overlap along the row. A camera at plant height looking down the row
+would mostly see the next plant, not this one. Every front or back camera below is therefore
+mounted above the canopy and pitched forward and down at roughly 45&deg;. From there it sees the
+plant's front face and its top, and because the top-down camera sees that top too, the two views
+overlap.</p>
+
+<p><strong>Registration today, and why overlap matters.</strong> Because no two views overlap, the
+cameras are aligned by a hand-eye solve on motion alone. Its median residuals are
+<strong>0.094</strong> (cam1) and <strong>0.078</strong> (cam2) from <code>rig.json</code>,
+against a plant spacing of <strong>0.086&ndash;0.120</strong>, so a cross-camera match picks the
+neighbour about as often as the plant. <code>scripts/fuse.py:95</code> also records the two soil
+planes disagreeing by about <strong>21&deg;</strong>, and 20% of bootstrap resamples flip cam2's
+rotation by roughly 180&deg; (<code>rig.json</code>). Any camera whose view overlaps the top-down
+camera can instead be registered by feature matching, which <code>docs/improving.html</code>
+estimates is "one to two orders of magnitude better".</p>
+
+<div class="callout">
+<p><strong>Two things this report cannot tell you.</strong> The repository names the platform, "a
+farm-ng AMIGA carrying a rig of three cameras" (<code>docs/index.html:13</code>), but records no
+camera model and contains no odometry, IMU, GPS or encoder data. <code>scripts/clip_sync.py:7</code>
+calls the cameras "three webcams started and stopped by hand", and <code>scripts/keyframes.py:22</code>
+calls the footage "rolling-shutter webcam footage". And <strong>the rig has never been
+calibrated</strong>: intrinsics are predicted per window by VGGT (<code>scripts/reconstruct.py:192</code>).
+<strong>Open questions for you:</strong> what are these cameras, and is any robot telemetry
+recordable? If it is, §3.3 applies.</p>
+</div>
+
+<h3>Option A — re-aim the existing three cameras</h3>
+
+<figure>
+  <img src="rig_option_a.png" alt="Option A">
+  <figcaption><strong>Option A.</strong> cam1 turned about 45&deg; toward the front and cam2 about
+  45&deg; toward the back, both pitched down so their frames clip the strip the top-down camera
+  sees. Angles are schematic.</figcaption>
+</figure>
+
+<p>This changes <code>docs/improving.html</code>'s recommendation 1 ("Angle the two ground cameras
+forward and inward, perhaps 30&ndash;45&deg; off their current axes"). Turning <em>both</em> cameras
+forward would still leave the back face unseen. Turning one forward and one back gives every plant a
+front-oblique view and a back-oblique view, as well as the top. Pitching both down makes each frame
+overlap the top-down view, which is what replaces the hand-eye solve with feature matching.</p>
+
+<p><strong>Faces seen:</strong> top, front-left, back-right. The straight-on left and right sides
+are traded for oblique views. <strong>Metric depth:</strong> none; the output stays unitless.
+<strong>Cost:</strong> brackets only. This is the no-new-hardware step, not the answer.</p>
+
+<h3>Option B — add a front stereo pair (recommended)</h3>
+
+<figure>
+  <img src="rig_option_b.png" alt="Option B">
+  <figcaption><strong>Option B.</strong> The current three cameras plus a stereo pair mounted
+  above the canopy, side by side across the row, pitched about 45&deg; forward and down.</figcaption>
+</figure>
+
+<p>This is the smallest change that does both things the goal asks for. It adds the missing front
+face, and it measures that face and the top in metric units directly. The stereo baseline gives
+distance without any network guessing focal length or scale. Because the pair sees the plant's top,
+it overlaps the top-down camera. That gives a registration anchor for the whole rig and a metric
+cross-check on the top-down reconstruction. cam1 and cam2 keep the straight-on side views, which are
+what lift the height-to-footprint figure.</p>
+
+<p><code>docs/improving.html</code> gives the baseline: "For 640&times;480 sensors working at roughly
+half a metre to a metre from the canopy, a baseline around 8&ndash;12 cm is the usual trade." It also
+lists what a stereo pair removes at the source: unitless output, the parked-camera trap
+(motion-based depth needs motion), and scale drift between cameras, which is measured at
+<strong>7%</strong> on cam1.</p>
+
+<p><strong>Faces seen:</strong> top, left, right, front. <strong>Metric depth:</strong> front and
+top. <strong>Not covered:</strong> the back face. Applying Option A's backward turn to cam2 adds a
+back-oblique view at no cost, in exchange for cam2's straight-on side. <strong>Cost:</strong> two
+cameras, and calibrating and synchronising five streams.</p>
+
+<h3>Option C — front and rear stereo pairs</h3>
+
+<figure>
+  <img src="rig_option_c.png" alt="Option C">
+  <figcaption><strong>Option C.</strong> Option B plus a matching stereo pair pitched backward
+  and down, so every plant passes under both pairs.</figcaption>
+</figure>
+
+<p>Every face of every plant is seen: top, both sides, front and back. Each plant also gets two
+<em>independent</em> metric measurements, one per pair, taken seconds apart. If they disagree,
+calibration or synchronisation has drifted, and you find out on every plant rather than never. This
+is the closest the rig gets to a full 3D model of each head. <strong>Cost:</strong> four new
+cameras, and seven streams to calibrate and trigger together.</p>
+
+<table>
+  <tr><th style="width:12%">Setup</th><th style="width:7%">Cams</th>
+      <th style="width:25%">Faces seen</th><th style="width:17%">Metric depth</th>
+      <th style="width:15%">Overlaps top-down</th><th>Main limitation</th></tr>
+  <tr><td>Current</td><td>3</td><td>top, left, right</td><td>None — unitless</td><td>No</td>
+      <td>93% of plants seen from one side; no front or back</td></tr>
+  <tr><td><strong>Option A</strong></td><td>3</td><td>top, front-left, back-right</td>
+      <td>None — unitless</td><td>Yes</td><td>No metric depth</td></tr>
+  <tr><td><strong>Option B</strong></td><td>5</td><td>top, left, right, front</td>
+      <td>Front and top</td><td>Yes</td><td>Back face unseen</td></tr>
+  <tr><td><strong>Option C</strong></td><td>7</td><td>all</td>
+      <td>Front, top and back, cross-checked</td><td>Yes</td><td>Cost and calibration burden</td></tr>
+</table>
+
+<h3>Supporting changes</h3>
+
+<p>These come from <code>docs/improving.html</code>. Each one is a precondition for the stereo pairs
+above rather than an option in its own right.</p>
+
+<ul>
+  <li><strong>Trigger the cameras in hardware.</strong> The clips were hand-started; frame counts
+      differ within every crop (cabbage 4578/4571/4561, broccoli 4963/4962/4953, pepper
+      4042/4041/4030 — verified against the files). On a moving robot one frame of offset between
+      the two halves of a stereo pair is a direct disparity error, so for Options B and C this is a
+      correctness requirement.</li>
+  <li><strong>Calibrate once with a checkerboard.</strong> "Ten minutes with a checkerboard would
+      replace a large fraction of this codebase." Stereo needs it anyway (§2), and it replaces the
+      network-predicted intrinsics every geometric number currently rests on.</li>
+  <li><strong>Put a known length in the frame.</strong> This gives an independent check on the
+      stereo pair's metric scale, and the only metric scale available for Option A. See §3.1.</li>
+  <li><strong>Drive at constant speed.</strong> Median keyframe gap is 0.134 s against a mean of
+      0.49 s (cam3, first 360 keyframes, from <code>keyframes.csv</code>). Even spacing gives every
+      plant the same number of views.</li>
+  <li><strong>Resolution, shutter, lighting.</strong> "640&times;480 is the floor for this kind of
+      work." Global shutter matters for stereo because the footage is rolling-shutter
+      (<code>scripts/keyframes.py:22</code>) on a vibrating chassis, and two rolling-shutter sensors
+      scan at different phases.</li>
+</ul>
+
+<h2>2. Can two monocular cameras mimic stereo depth?</h2>
+
+<p class="q">"Can you explore how we can use two monocular depth cameras to mimic stereo depth? Can
+you find some existing repos that do that, or models?"</p>
+
+<p><strong>They do not mimic stereo — given three things they simply <em>are</em> stereo.</strong>
+There is no distinct algorithm for "fake stereo from two monocular cameras". There is a list of
+requirements, and once they are met every standard stereo matcher applies unchanged:</p>
+
+<ol>
+  <li><strong>Overlapping fields of view</strong> from two cameras side by side, looking the same
+      way — the front and rear pairs of Options B and C. Option A's overlap is enough to register
+      views, not to match them as stereo.</li>
+  <li><strong>Known relative pose.</strong> Calibrate each camera individually, then
+      <code>cv2.stereoCalibrate</code> with <code>CALIB_FIX_INTRINSIC</code>, then
+      <code>stereoRectify</code> and <code>initUndistortRectifyMap</code> to produce rectified pairs
+      on horizontal epipolar lines. FoundationStereo states this as a hard input requirement.</li>
+  <li><strong>Synchronisation.</strong> Software timestamps are not sufficient on a moving robot; a
+      shared hardware trigger is. Rolling shutter compounds it, because the two sensors scan at
+      different phases — and this footage is rolling-shutter.</li>
+</ol>
+
+<table>
+  <tr><th style="width:22%">Model / library</th><th style="width:31%">Source</th><th>Notes</th></tr>
+  <tr><td><strong>FoundationStereo</strong></td>
+      <td><code>github.com/NVlabs/<br>FoundationStereo</code></td>
+      <td>Zero-shot stereo foundation model, CVPR 2025. Pretrained weights published; tested on
+          Jetson Orin among others. Generalises without fine-tuning, which matters here because no
+          cabbage stereo training data exists. Requires rectified, undistorted pairs.</td></tr>
+  <tr><td><strong>Fast-FoundationStereo</strong></td>
+      <td><code>github.com/NVlabs/<br>Fast-FoundationStereo</code></td>
+      <td>CVPR 2026. Roughly 10&times; faster at close to the same zero-shot accuracy.</td></tr>
+  <tr><td><strong>libSGM</strong></td><td>Apache-2.0, CUDA semi-global matching</td>
+      <td>Classical and still competitive — 0.73% AbsRel at 25 ms in the benchmark below. The
+          sensible first thing to try, and the most accurate of all tested methods at object
+          edges.</td></tr>
+  <tr><td><strong>NVIDIA ESS</strong></td><td>Isaac ROS DNN stereo depth</td>
+      <td>0.70% AbsRel in 8.6 ms on Jetson AGX Orin.</td></tr>
+  <tr><td><strong>RAFT-Stereo, IGEV++,<br>CREStereo, UniMatch</strong></td>
+      <td><code>github.com/fabiotosi92/<br>Awesome-Deep-Stereo-Matching</code></td>
+      <td>Maintained survey of the field with code links.</td></tr>
+</table>
+
+<h3>Why running two monocular <em>networks</em> is not the same thing</h3>
+
+<p>All figures in this subsection come from one source: <em>Which Depth Estimator for Jetson AGX
+Orin? A 2026 Benchmark of Monocular and Stereo Methods</em> (arXiv:2610.27199).</p>
+
+<ul>
+  <li><strong>No joint geometry.</strong> Each network predicts independently; nothing constrains
+      the two predictions to describe one scene. Averaging two scale-ambiguous outputs does not
+      produce a metric one.</li>
+  <li><strong>Roughly an order of magnitude in accuracy.</strong> Stereo methods reach
+      0.70% AbsRel (ESS, 8.6 ms) and 0.73% (libSGM, 25 ms). The best monocular models reach
+      <strong>12%</strong> AbsRel <em>given the true focal length</em> — Depth Anything 3 at 33 ms,
+      Depth Pro at 803 ms. Note the precondition: this rig has no measured focal length at all.</li>
+  <li><strong>The failure mode is exactly this project's weak point.</strong> At depth
+      discontinuities the benchmark measures monocular models scattering <strong>17&ndash;46%</strong>
+      of edge points between foreground and background, against <strong>2&ndash;9%</strong> for
+      learned stereo and <strong>1%</strong> for libSGM at full resolution. Plant boundaries against
+      soil are precisely what the bounding-box extents depend on — and those extents are currently
+      1.94&times; the neighbour spacing.</li>
+</ul>
+
+<p>Two hybrids are legitimate. <strong>Monocular depth as a prior inside a stereo matcher</strong>
+disambiguates textureless or repetitive regions, which a self-similar cabbage canopy certainly is;
+it complements stereo rather than replacing it. <strong>"Stereo from mono"</strong> synthesises a
+second view from a single image to train stereo networks without stereo ground truth — relevant only
+if you later fine-tune a matcher on your own imagery, not at inference time.</p>
+
+<h2>3. What else gives distance, without LiDAR?</h2>
+
+<p class="q">"Can you explore other options to get distance (without the use of LiDAR) given our
+current setup? &hellip; like Tesla, which don't have LiDAR but get meaningful information. Find repos
+or models for these too."</p>
+
+<h3>3.1 A known length in the frame — cheapest, and available retroactively</h3>
+
+<p>One real measurement converts the whole model to real units. <code>README.md:47</code> names the
+easiest: "Set <code>SCALE</code> in <code>scripts/lift_boxes.py</code> once you have one real
+measurement — the nadir camera's height above the soil is the easiest." The plumbing already exists:
+<code>SCALE = 1.0</code> at <code>scripts/lift_boxes.py:53</code>, carried as metadata with
+<code>"scale_applied": False</code>, and <code>plant_features.py</code> already gates the absolute
+criteria on <code>scale_known</code>.</p>
+
+<p>Three ways to obtain it, in increasing order of effort:</p>
+<ul>
+  <li><strong>A fiducial of known size</strong> (ArUco or AprilTag) left in shot at the start of a
+      run. Detection is a few lines of OpenCV. Markers at both near and far range additionally let
+      you estimate depth <em>shift</em>, not just scale.</li>
+  <li><strong>The top-down camera's height above the soil</strong> — one tape measure, once per
+      capture.</li>
+  <li><strong>Known transplant spacing.</strong> If the nominal spacing this bed was planted at is
+      on record, dividing it by the measured median neighbour spacing of 0.086 gives a scale factor
+      from data already on disk, with no new capture. Noisier than a fiducial, and it assumes the
+      planting spacing is known — but it is free, works retroactively, and is a useful independent
+      check on any other estimate.</li>
+</ul>
+
+<p>Note the limit stated in the callout above: this fixes units, not extents. It is necessary for
+head diameter but not sufficient.</p>
+
+<h3>3.2 Ground-plane geometry with a known camera height</h3>
+
+<p>With a fixed, known camera height, fitting the ground plane each frame recovers absolute scale
+<em>continuously</em>, which also arrests scale drift along a row rather than fixing it at a single
+point. The standard formulation computes the correction as <code>s = h₀/h₁</code>, where
+<code>h₀</code> is the known camera height and <code>h₁</code> the estimated plane distance, with a
+3-point RANSAC fit for the plane (arXiv:2101.05995). This fits the project unusually well because
+<code>scripts/flatten.py</code> <em>already fits a soil plane and already prints the camera height
+above it</em> — in reconstruction units. The geometry is computed; it is simply not anchored to a
+real number. ORB-SLAM2/3 are the usual open-source vehicles for this constraint.</p>
+
+<h3>3.3 Visual-inertial odometry — conditional on hardware you may not have</h3>
+
+<p>An IMU observes gravity, whose magnitude is known, which makes scale observable without any
+external reference. This is the standard solution to monocular scale ambiguity in robotics, and the
+mature open implementations are <strong>ORB-SLAM3</strong> (visual-inertial monocular, stereo and
+RGB-D), <strong>VINS-Fusion</strong> and <strong>OpenVINS</strong>.</p>
+
+<p>It is listed third rather than first because <strong>this repository contains no inertial, wheel,
+or GNSS data whatsoever</strong>, and no record that any exists. If the platform can log it, this
+route and §3.2 together are stronger than either alone. If it cannot, this section does not apply.
+That is the open question in §1.</p>
+
+<h3>3.4 Better monocular models, if the rig cannot change</h3>
+
+<table>
+  <tr><th style="width:22%">Model</th><th style="width:28%">Source</th><th>Relevance</th></tr>
+  <tr><td><strong>Depth Anything 3</strong></td><td>arXiv:2511.10647, ICLR 2026</td>
+      <td>Reports a <strong>23.6%</strong> average geometric improvement over VGGT in the pose-free
+          setting — and VGGT is what <code>scripts/reconstruct.py</code> currently runs. The most
+          direct drop-in upgrade on the table.</td></tr>
+  <tr><td><strong>MapAnything</strong></td>
+      <td><code>github.com/facebookresearch/<br>map-anything</code>, 3DV 2026</td>
+      <td>Feed-forward <em>metric</em> 3D reconstruction that can accept camera pose as an input
+          rather than estimating it — useful if §3.3 ever becomes available.</td></tr>
+  <tr><td><strong>UniDepth V2, Metric3D v2,<br>MoGe-2</strong></td><td>Respective GitHub releases</td>
+      <td>Metric monocular depth without test-time camera metadata. Best shape accuracy in class,
+          but in the benchmark above they reach 3.8&ndash;4.0% error only <em>with an oracle
+          per-image scale</em>, which is not an achievable operating point.</td></tr>
+  <tr><td><strong>Depth Pro</strong></td><td>arXiv:2410.02073, ICLR 2025</td>
+      <td>Metric depth plus focal-length estimation from a single image — relevant given that no
+          focal length is recorded here. 803 ms per frame, so an offline tool.</td></tr>
+</table>
+
+<p>One caution from the same benchmark: no monocular model improved with increasing resolution,
+because metric scale drifts outside the 0.2&ndash;0.7 MP range the networks were trained at.
+Capturing at higher resolution will help detection and colour, but it will not make monocular depth
+metric on its own.</p>
+
+<h3>3.5 What Tesla actually does, and what transfers</h3>
+
+<ul>
+  <li><strong>Tesla uses eight cameras with substantial overlapping coverage</strong>, stitched into
+      one 3D representation. "No LiDAR" is not "no multi-view geometry" — it is the opposite. This
+      rig's deficit is not a missing laser. It is missing overlap and missing directions — nothing
+      looks along the row — which is §1.</li>
+  <li><strong>Occupancy networks</strong> predict whether each voxel of space is occupied rather
+      than detecting labelled objects. That framing suits a cabbage canopy — awkward to bound with a
+      box, natural as occupied volume — and would attack the extents problem from a different angle
+      than better depth does. Camera-only, self-supervised implementations with published code:
+      <strong>SelfOcc</strong> (<code>github.com/huang-yh/SelfOcc</code>, arXiv:2311.12754) and
+      <strong>OccNeRF</strong> (<code>github.com/LinShan-Bin/OccNeRF</code>, arXiv:2312.09243), both
+      supervised through multi-frame photometric consistency on video alone.</li>
+  <li><strong>Tesla's metric scale comes from vehicle odometry and fleet-scale supervision</strong>,
+      not from a monocular network inferring metres. The transferable lesson is §3.1 and §3.3: the
+      scale reference comes from outside the image.</li>
+</ul>
+
+<h3>3.6 Projected texture</h3>
+
+<p>An infrared dot projector gives a stereo matcher artificial texture where the subject provides
+none — the mechanism by which the RealSense D400 family obtains depth on blank surfaces. For a
+self-similar canopy that is the single most targeted hardware addition available, and it is cheap.
+It only pays off once a stereo pair exists (Option B or C), and it washes out in direct sun, so it
+pairs naturally with the existing recommendation to capture under overcast conditions.</p>
+
+<h2>References</h2>
+<ol class="refs">
+  <li>This repository: <code>README.md</code>, <code>scripts/rig_solve.py</code>,
+      <code>scripts/clip_sync.py</code>, <code>scripts/keyframes.py</code>,
+      <code>scripts/reconstruct.py</code>, <code>scripts/fuse.py</code>,
+      <code>scripts/lift_boxes.py</code>, <code>work/cabbage_360/rig.json</code>,
+      <code>work/cabbage_360/cam*/frames.npz</code> (camera direction versus travel, fields of view),
+      <code>work/cabbage_360/fused/plants.json</code> (cameras per plant). Video properties
+      verified directly against <code>original_footage/</code> with <code>ffprobe</code>:
+      640&times;480 MJPEG, 15 fps.</li>
+  <li><code>docs/improving.html</code> — "Improving the Reconstruction: What the Next Capture Should
+      Change". The source of the recommendation Option A changes, of the stereo baseline, and of
+      the registration, scale-drift and keyframe figures in §1.</li>
+  <li>"Which Depth Estimator for Jetson AGX Orin? A 2026 Benchmark of Monocular and Stereo Methods",
+      arXiv:2610.27199. Source of every AbsRel, latency and edge-scatter figure in §2 and §3.4.</li>
+  <li>Wen et al., "FoundationStereo: Zero-Shot Stereo Matching", CVPR 2025.
+      <code>github.com/NVlabs/FoundationStereo</code></li>
+  <li>"Fast-FoundationStereo: Real-Time Zero-Shot Stereo Matching", CVPR 2026.
+      <code>github.com/NVlabs/Fast-FoundationStereo</code></li>
+  <li>Tosi et al., "Awesome Deep Stereo Matching".
+      <code>github.com/fabiotosi92/Awesome-Deep-Stereo-Matching</code></li>
+  <li>"Depth Anything 3: Recovering the Visual Space from Any Views", arXiv:2511.10647, ICLR 2026.</li>
+  <li>"MapAnything: Universal Feed-Forward Metric 3D Reconstruction", 3DV 2026, arXiv:2509.13414.</li>
+  <li>Bochkovskii et al., "Depth Pro: Sharp Monocular Metric Depth in Less Than a Second",
+      ICLR 2025, arXiv:2410.02073.</li>
+  <li>"Accurate and Robust Scale Recovery for Monocular Visual Odometry Based on Plane Geometry",
+      arXiv:2101.05995.</li>
+  <li>Huang et al., "SelfOcc: Self-Supervised Vision-Based 3D Occupancy Prediction", CVPR 2024,
+      arXiv:2311.12754. <code>github.com/huang-yh/SelfOcc</code></li>
+  <li>"OccNeRF: Advancing 3D Occupancy Prediction in LiDAR-Free Environments", arXiv:2312.09243.
+      <code>github.com/LinShan-Bin/OccNeRF</code></li>
+  <li>OpenCV calibration documentation: <code>stereoCalibrate</code>, <code>stereoRectify</code>,
+      <code>initUndistortRectifyMap</code>.</li>
+</ol>

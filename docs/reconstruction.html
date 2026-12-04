@@ -13,6 +13,7 @@
   <a href="reconstruction.html">3D Reconstruction</a>
   <a href="improving.html">Improving It</a>
   <a href="vlm.html">VLM Baseline</a>
+  <a href="harvestability.html">Harvest Decisions</a>
 </nav>
 
 <h1>3D Crop Field Reconstruction</h1>
@@ -241,6 +242,27 @@ cameras shows up &mdash; a median of 0.77 for plants a ground camera saw, agains
 
 <p><a href="demo/cabbage_cam3.html">Open the version with the point cloud
 &#8594;</a> &nbsp;(12&nbsp;MB, slower to load)</p>
+
+<p><a href="demo/cabbage_realtime.html"><strong>Open the real-time coarse
+field &#8594;</strong></a> &nbsp;(six random 3-second windows, 2.2&nbsp;MB)</p>
+
+<p>That last one is a different claim, and a much smaller one. Everything above
+costs about 26&nbsp;seconds of GPU per 16-frame window; the coarse field is built
+at 41&nbsp;fps from 15&nbsp;fps footage, which is 2.8&times; faster than the camera
+recorded. The clip plays in the corner and the field builds beside it in step
+&mdash; the video is the clock, so the boxes cannot drift out of sync with the
+footage you are watching. A button swaps in another three seconds drawn at
+random from anywhere in the video &mdash; including the parked stretches and
+the bare soil between beds, which are labelled rather than dropped, because a
+demo that only runs on windows picked for it proves nothing. Nearly all of the
+2.2&nbsp;MB is the six embedded clips; each scene is about 30&nbsp;KB, because a
+dozen cuboids do not need a plotting library. What buys that is refusing to solve
+anything: the overhead camera looks straight down, so pixel-to-ground is a pure
+scale, and the rig's motion is the median optical-flow vector between frames.
+Position across and along the row is measured. <strong>Height is not measured at
+all</strong> &mdash; every box is the same assumed size, and the vertical axis
+carries no information. It is a coarse map with a drawn third axis, useful for
+showing that the geometry closes cheaply, not for measuring a plant.</p>
 
 <p>Five buttons switch the camera between a top-down view, along the row, across
 the row, oblique, and ground level. The last two are worth dwelling on: the

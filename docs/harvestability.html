@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harvest Decisions — RCSA</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav>
+  <a href="index.html">Overview</a>
+  <a href="reconstruction.html">3D Reconstruction</a>
+  <a href="improving.html">Improving It</a>
+  <a href="vlm.html">VLM Baseline</a>
+  <a href="harvestability.html">Harvest Decisions</a>
+</nav>
+
+<h1>Harvest Decisions</h1>
+
+<p>This is where the two tracks were always meant to meet. The reconstruction
+knows where each plant is; the VLM track knows how to look at a plant. Neither
+on its own decides whether a cabbage should be cut. This page covers the stage
+that does, and most of it is about what that stage refuses to claim.</p>
+
+<p>The deliverable is not a label per plant. It is a log that says why each
+decision was reached, why one was withheld, and where two sources of evidence
+contradicted each other. A grower told "not ready" learns nothing. A grower told
+"no formed head is visible in any of the fifteen keyframes this plant appears in,
+and the firmness test that would settle it cannot be done by a camera" knows both
+the answer and how far to trust it.</p>
+
+<p>Every number below was measured on this footage. Where a criterion was
+written, tested, and found not to work, it is reported as such rather than
+quietly dropped.</p>
+
+<h2>The answer arrives before the question: cabbage is the wrong crop for this</h2>
+
+<p>Harvest criteria were researched for all three crops in the footage. The
+result reorganised the whole design, because the crop with a reconstruction is
+the crop a camera is least able to judge.</p>
+
+<p>USDA defines cabbage maturity <em>as</em> a tactile test: "Maturity is based
+on head compactness. A compact head can be only slightly compressed with
+moderate hand pressure. A very loose head is immature, and a very firm or hard
+head is mature." There is no optical equivalent of hand pressure. USDA also
+issues <em>no</em> size requirement at all for fresh-market cabbage — size is set
+per contract, which is why the diameter target in this system is a parameter
+rather than a standard.</p>
+
+<p>Broccoli would have been the easy case. All three legs of the UC Davis
+maturity index — bead closure, head diameter, compactness — are optical, and the
+yellowing standard is already published as surface-area percentages. Pepper sits
+between: the percentage of fruit surface that has changed colour is both
+camera-measurable and commercially decisive, though wall thickness, the trait
+buyers actually pay for, is invisible.</p>
+
+<p>Neither pepper nor broccoli has ever been through the 3D pipeline in this
+repo. Their criteria are encoded in <code>harvest_rules.py</code> with citations
+and will run the day a reconstruction exists, but they have never executed. Only
+cabbage runs, so only cabbage is reported.</p>
+
+<p>That is not a reason to abandon the task. It is the task. A system whose point
+is explaining its reasoning should be able to say <em>the governing standard for
+this crop cannot be reached by this sensor; here are the attested proxies, and
+here is how much less I therefore know.</em> Head firmness appears in the missing
+evidence of every cabbage verdict.</p>
+
+<h2>Three measurements that cost the system its best gates</h2>
+
+<p>The criteria table started with eight gates that could plausibly decide a
+cabbage verdict. It ended with three, and the demotions were all driven by
+measurements rather than by taste.</p>
+
+<h3>Absolute size is blocked twice, not once</h3>
+
+<p><code>SCALE</code> in <code>lift_boxes.py</code> has never been set, so every
+distance is in reconstruction units. That was already known. What was not known
+is that setting it would not help.</p>
+
+<div class="scroll">
+<table>
+<tr><th>quantity</th><th>p10</th><th>p50</th><th>p90</th></tr>
+<tr><td>plant footprint</td><td>0.067</td><td>0.166</td><td>0.326</td></tr>
+<tr><td>nearest-neighbour spacing</td><td>0.039</td><td>0.086</td><td>0.168</td></tr>
+<tr><td>height / footprint</td><td>0.20</td><td>0.43</td><td>0.90</td></tr>
+<tr><td>footprint roundness</td><td>0.45</td><td>0.74</td><td>0.94</td></tr>
+</table>
+</div>
+
+<p>Median footprint is <strong>1.94&times;</strong> the median gap to the next
+plant. A plant cannot be twice as wide as the distance to its neighbour, so the
+extents have taken in neighbouring foliage — the detection polygons are reaching
+across, or single plants are splitting into several clusters. Applying a real
+<code>SCALE</code> to these extents would produce confident wrong diameters
+instead of merely unitless ones.</p>
+
+<p>So the absolute gates carry two preconditions, not one, and stay dormant
+until both clear. The dual track is demonstrable rather than asserted:
+<code>plant_features.py --what-if-metric</code> forces both on, and coverage
+roughly doubles as the diameter gates begin to fire. Everything that mode touches
+is stamped as a what-if, and the decision log grows a banner telling the reader
+not to believe any centimetre figure in it.</p>
+
+<h3>The shape gates do not survive their own test</h3>
+
+<p>Ratios tolerate a scale error that sizes do not, so footprint roundness,
+height-to-footprint, and a purpose-built crown-rise statistic were all written as
+decisive. A real measurement of a real shape should tighten as more sightings
+accumulate. None of them does.</p>
+
+<div class="scroll">
+<table>
+<tr><th>sightings</th><th>roundness median</th><th>roundness IQR</th><th>h/footprint median</th></tr>
+<tr><td>3&ndash;5 keyframes</td><td>0.691</td><td>0.325</td><td>0.465</td></tr>
+<tr><td>6&ndash;10</td><td>0.785</td><td>0.269</td><td>0.445</td></tr>
+<tr><td>11&ndash;25</td><td>0.772</td><td>0.221</td><td>0.374</td></tr>
+<tr><td>26 and above</td><td>0.721</td><td>0.316</td><td>0.409</td></tr>
+</table>
+</div>
+
+<p>Height-to-footprint is also unimodal and flat across 0.0 to 1.0 even among
+plants a ground camera saw, so there is no separation between a wrapped head and
+an open rosette to put a threshold on.</p>
+
+<p>Crown rise is the clearest failure, and worth recording because it was
+designed to work. It operationalises the discriminator the project's own v2
+prompt leans on in words — cabbage leaves curve inward and hide the centre — as
+the ratio of median height over the inner 40% of the footprint radius to the
+outer 40%. Measured, it correlates with nothing (|r| &le; 0.20 against size,
+roundness and sighting count), shows no trend as sightings grow, and runs
+<em>higher</em> on nadir-only plants (1.121) than on side-observed ones (0.987).
+A real dome would behave the opposite way, since overhead views under-measure
+height — the README puts that at 0.385 against 0.556 on this tier. What crown
+rise is reading is monocular depth relief inside a blob, not a wrapped head.</p>
+
+<p>All three are demoted to support. Crown rise is marked uninformative and
+excluded from the evidence count entirely, but still printed under "measured, not
+used", because a reader should be able to see that it was looked at and
+discounted.</p>
+
+<h3>Colour is not a cabbage maturity signal, and could not be read here anyway</h3>
+
+<p>Two separate reasons, and the distinction matters because only one of them is
+about this footage.</p>
+
+<p>The horticultural reason would hold on perfect imagery. For cabbage, head
+colour is a cultivar-identity check — green, red and pale yellow-green are all
+"typical of the cultivar" — and USDA scores yellowing as a quality defect rather
+than a maturity indicator. Hue does not advance with maturity the way it does in
+pepper. So no colour gate should settle cabbage readiness regardless of how
+cleanly it is measured.</p>
+
+<p>The measurement reason is specific to these clips. Vegetation saturation runs
+a median of <strong>0.169</strong>, and only 11% of plants exceed 0.25. Hue is
+unstable as saturation approaches zero, and the cost of ignoring that is large:
+without a saturation term, the field's apparent yellow fraction has a median of
+0.181 and exceeds 5% on 82% of plants, which would condemn nearly the whole bed
+on the strength of compression noise. Requiring 0.25 drops the median to 0.021 —
+but then nine plants in ten are not saturated enough to assess at all.</p>
+
+<p>That is reported as an unmet precondition rather than as a reassuring low
+number. <code>hue_separable</code> fails on 169 of 190 plants, and the log names
+it as the blocker on those plants' colour gates.</p>
+
+<p>What survives as decisive is head presence and two over-maturity rule-outs —
+a visible split, and a bolting seedstalk — all three visual cues rather than
+measurements. That is a thin basis for a confident verdict, and the log is built
+to say so rather than to dress up the proxies that remain.</p>
+
+<h2>Measuring the same thing twice, on purpose</h2>
+
+<p>Both redundancies cost something, and both earn it.</p>
+
+<h3>Colour, two independent routes</h3>
+
+<p>Route A selects the points inside each plant's box from
+<code>cloud_flat.ply</code>, which already carries per-point RGB in the same
+straightened ground frame — so the association is a pure spatial query. Route B
+re-crops the source keyframe JPEG through the detection polygon that produced the
+plant, which is tighter, because a polygon excludes the soil an axis-aligned box
+cannot.</p>
+
+<p>Soil removal is not optional on either route. Box contents run 0.40 to 0.99
+vegetation by excess green, so every colour statistic is computed on excess-green
+survivors. On one plant, masking moved the mean hue from 144&deg; to 106&deg;.</p>
+
+<p>The two routes agree to a median <strong>7.4&deg;</strong> of hue, p90
+31.1&deg;, across 184 plants. That is corroboration, and it means a plant where
+they diverge is worth flagging rather than averaging — averaging two numbers that
+contradict each other produces a third number that is wrong in a new way.</p>
+
+<h3>Cues, two independent models</h3>
+
+<p>Two models answer the same cue questions, for the reason
+<code>results/SUMMARY.md</code> already states: "agreement between independently
+trained models is the strongest available signal" when there is no ground truth.
+Where they disagree about a cue that decides a verdict, the system reports a
+disagreement instead of a cue.</p>
+
+<p>The models are told nothing about the measurements. It would be easy to paste
+each plant's footprint and height into the prompt and the rationales would read
+better for it, but the model's answer exists to be argued with, and anchoring it
+on the numbers it is meant to disagree with would destroy the comparison.</p>
+
+<p>Cropping per plant also closes a gap that made the old results unusable here.
+The existing VLM track reads the 12-second excerpts in <code>assets/field/</code>
+while the 3D track reads the 305-second clips in
+<code>original_footage/</code>; those two share no frame correspondence, so no
+answer in <code>results/</code> can be attached to any plant in
+<code>plants.json</code>. Cropping from <code>work/&lt;crop&gt;/cam&lt;n&gt;/keyframes/</code>
+instead means the two halves of the project finally look at the same pixels. The
+plumbing for that was a five-line change to <code>lift_boxes.py</code>: the
+clustering already knew which keyframe and which detection every blob came from
+and was throwing both away.</p>
+
+<h2>Confidence means coverage, not certainty</h2>
+
+<p>The project had already measured what model self-reported confidence is worth
+on this task. Across all 360 records in <code>results/</code>, the value is 0.90
+or 0.95 on <strong>352</strong> of them. It carries no information, and it is not
+used anywhere in this stage.</p>
+
+<p>What is reported instead is the fraction of assessable criteria that were
+actually assessed. That number falls when evidence is missing, which is the
+direction a reader needs it to move, and it is honest about its own denominator:
+criteria no camera can reach are excluded from it entirely and listed separately,
+seven of them for cabbage, headed by the hand-pressure firmness test that defines
+the standard.</p>
+
+<h2>Why "confused" is a verdict</h2>
+
+<p>Three outcomes: <code>READY</code> when every decisive criterion was evaluated
+and passed, <code>NOT_READY</code> when one failed, and <code>CONFUSED</code>
+when a decisive criterion could not be evaluated or two sources contradicted each
+other. <code>NOT_READY</code> carries a reason class, because immature and gone
+past are different instructions — a grower told to wait about a head that has
+already split has been told the wrong thing.</p>
+
+<p><code>CONFUSED</code> is reached through named triggers rather than as a
+catch-all, so a reader can tell "no model could see this plant" from "the model
+and the measurements disagree" from "the measurement exists but is not
+trustworthy here". Three triggers always force it: nobody could see the plant,
+the rule engine and the model's independent call point opposite ways, or the two
+models disagree on a decisive cue. The rest are recorded as caveats and escalate
+only a <code>READY</code> verdict, on the reasoning that a positive claim needs
+clean evidence, whereas "no head has formed" does not become less true because
+the geometry behind it is thin. It never depended on the geometry.</p>
+
+<p>Two triggers fire often and should. Detection confidence across this field
+spans 0.108 to 0.593 — open-vocabulary detection with no training runs low by
+nature — so <code>low_detection_score</code> flags plants that may not be plants.
+And 93 of 190 plants were seen by no ground-level camera, so any height criterion
+on them is blocked rather than evaluated on a view that systematically
+under-measures height.</p>
+
+<h2>What came back</h2>
+
+<p>190 plants, two models, 380 cue calls. 189 of 190 replies parsed cleanly from
+each model.</p>
+
+<div class="scroll">
+<table>
+<tr><th>verdict</th><th>plants</th><th>share</th><th>why</th></tr>
+<tr><td>READY</td><td>0</td><td>0%</td><td>&mdash;</td></tr>
+<tr><td>NOT_READY</td><td>154</td><td>81%</td><td>143 immature, 11 maturity disputed</td></tr>
+<tr><td>CONFUSED</td><td>36</td><td>19%</td><td>35 insufficient evidence, 1 no usable answer</td></tr>
+</table>
+</div>
+
+<p><strong>The zero needs reading carefully, and it is the most important line
+on this page.</strong> <code>READY</code> requires every decisive criterion to
+pass, and both head-diameter criteria were blocked on all 190 plants by unknown
+scale and over-spanning extents. <code>READY</code> was therefore
+<em>unreachable</em> on this data — not rare, unreachable. A count of zero is
+not a finding about these cabbages. The finding about them is the 154 plants
+that failed a criterion outright, every one of them on
+<code>head_present</code>: no formed head, so nothing to grade.</p>
+
+<p>The summary states this itself rather than leaving a reader to work it out,
+and does the same for two other zeros. <code>cross_dataset_disagreement</code> is
+zero because the two reconstructions cannot be matched plant to plant, so its
+zero is a refusal rather than a clean bill of health.
+<code>rule_model_conflict</code> is zero, but the decisive criteria on this crop
+are built from the models' own cue answers, so that trigger can only catch a
+model contradicting itself — it is not independent corroboration and should not
+be read as agreement between two separate sources.</p>
+
+<p>The 36 <code>CONFUSED</code> plants are almost exactly the 35 where the two
+models disagreed about whether a head was present. That is the cross-model
+signal doing precisely the job it was included for. The models agreed on head
+presence for 154 of 189 plants and on the independent readiness call for 140.</p>
+
+<div class="scroll">
+<table>
+<tr><th>flag raised</th><th>plants</th><th>forces CONFUSED</th></tr>
+<tr><td><code>low_detection_score</code></td><td>102</td><td>no</td></tr>
+<tr><td><code>height_gate_blocked</code></td><td>93</td><td>no</td></tr>
+<tr><td><code>weak_sighting_support</code></td><td>58</td><td>no</td></tr>
+<tr><td><code>cross_model_cue</code></td><td>35</td><td>yes</td></tr>
+<tr><td><code>colour_route_divergence</code></td><td>28</td><td>no</td></tr>
+<tr><td><code>maturity_direction_conflict</code></td><td>11</td><td>no</td></tr>
+<tr><td><code>no_view</code></td><td>1</td><td>yes</td></tr>
+</table>
+</div>
+
+<p>That first row is worth sitting with: on 102 of 190 plants — over half the
+field — mean detection confidence is below 0.20, so the box may not be a plant
+at all. Open-vocabulary detection with no training runs low by nature, and the
+verdicts inherit that uncertainty whether or not they mention it. These ones
+mention it.</p>
+
+<p>The last flag in the table was added after watching the footage, which is a
+good argument for rendering it. Plant 93 came back <code>NOT_READY</code> with
+reason <em>immature</em>, while Qwen's rationale read "significant yellowing on
+the leaves and a brown, necrotic lesion, indicating it is past its prime". Both
+of those mean "do not cut now", so the original conflict check — which compared
+only ready against not-ready — saw agreement. They mean opposite things about
+why, and a grower acts differently on each: immature means come back next week,
+past its prime means that one is lost. The check now catches it, and those 11
+plants report <code>maturity_disputed</code> rather than asserting the half that
+is actually in dispute.</p>
+
+<p>Median evidence coverage across the field is 58%, p10 50%, p90 68% — and that
+denominator already excludes the seven criteria no camera can reach.</p>
+
+<h2>The other reconstruction, and why it is not compared plant by plant</h2>
+
+<p>There are two cabbage reconstructions: the fused three-camera field with 190
+plants, and the nadir-only run with 97. Comparing them per plant would be the
+natural cross-check, and it is not available.</p>
+
+<p>Both derive from cam3's frame, but each ran its own <code>flatten.py</code>,
+which is a non-rigid deformation, so they sit in different coordinates. Recovering
+the along-row offset by cross-correlating plant occupancy — the same trick
+<code>clip_sync.py</code> uses to recover a lag between clips that share no view
+— returns a peak at &minus;5.43 whose prominence over its nearest competitor is
+only <strong>1.34&times;</strong>, against the 1.5 required. Even accepting that
+offset, mutual nearest matches sit at 0.039 against a plant spacing of 0.086, so
+a match is roughly as likely to pick the neighbour as the plant.</p>
+
+<p>This is the same wall the README already describes for cross-camera
+correspondence, and it is handled the same way: the per-plant comparison is
+declared unavailable rather than run at a threshold loose enough to appear to
+work. The aggregate comparison, which needs no correspondence, runs regardless —
+and it finds something worth stating. Median hue is 132&deg; on the nadir-only
+field against 99&deg; on the fused one, and vegetation fraction 0.98 against
+0.92. The ground cameras bring in more soil, stem and shadow, so adding them
+makes the colour measurement worse even as it makes the height measurement
+better.</p>
+
+<h2>What this cannot do</h2>
+
+<ul>
+  <li><strong>There is no harvest ground truth anywhere in this project.</strong>
+      Nothing here is validated against whether these cabbages actually were
+      ready. What is reported is what the evidence supports, which is a smaller
+      claim. <code>docs/vlm.html</code> makes the same argument about stage
+      labels, and it applies with full force here.</li>
+  <li><strong>One crop, one field, one cultivar.</strong> Several thresholds are
+      explicitly cultivar- or market-dependent and sit in a
+      <code>TARGETS</code> block for that reason. Broccoli harvest diameter is
+      3&ndash;6 in per UMass and Clemson, 4&ndash;6 in per UGA, and 6&ndash;12 in
+      per Utah State; no amount of averaging makes that one number.</li>
+  <li><strong>Detection recall is roughly 60%</strong> of visible plants, so
+      every field tally is of detected plants, not of the field.</li>
+  <li><strong>84% of per-plant crops touch the frame edge.</strong> That is a
+      ceiling on how much of any plant a model can be asked about, and it is a
+      capture property, not a software one.</li>
+  <li><strong>Some cited figures need checking.</strong> USDA and UC Davis
+      domains blocked direct fetching, so numbers marked <code>[VERIFY]</code> in
+      <code>results/harvest/criteria.md</code> came from search-index excerpts of
+      the right documents rather than from the documents. They should be read
+      from the primary PDF before anyone relies on them.</li>
+</ul>
+
+<h2>What would change the answer</h2>
+
+<p>Almost everything limiting this stage was decided at capture time, which is
+the argument <a href="improving.html">Improving It</a> already makes in detail.
+Three items from it bear directly on harvest decisions.</p>
+
+<p><strong>One real measurement unblocks half the criteria table.</strong> The
+nadir camera's height above the soil is the easiest, and it is the difference
+between shape ratios and actual diameters in centimetres — which is what every
+contract and grade standard is written in.</p>
+
+<p><strong>More pixels on the plant unblocks colour.</strong> At 640&times;480
+the saturation is too low for a hue band to mean anything on nine plants in ten.
+This is not a threshold that can be tuned; it is a resolution problem, and the
+fix is resolution.</p>
+
+<p><strong>Cleaner per-plant segmentation unblocks size.</strong> The 1.94&times;
+over-span is upstream of everything here. Until a box describes one plant, no
+measurement taken from a box describes one plant either, and a better
+<code>SCALE</code> would only make the error metric.</p>
+
+<p>And one that is software-only. The research turned up a direct precedent for
+the behaviour this stage is built around: a cauliflower harvest-readiness study
+that used saliency-map clustering to produce reliability scores, flagging
+uncertain predictions to the farmer instead of guessing, and improved overall
+accuracy by 15.72 points to 88.14% in doing so. Declining to answer is not the
+consolation prize. On this task it is the measurable improvement.</p>
+
+<h2>Watching it</h2>
+
+<p><code>scripts/make_harvest_footage.py</code> renders the same records as a
+walkthrough — the plant spotlit in its own keyframe on the left, its full
+evidence trail on the right, three seconds a plant. A video that showed only
+coloured boxes would be the kind of demo that looks more convincing than the
+system deserves; anybody can tint a box green. The right-hand panel is the
+point.</p>
+
+<p>Scene selection defaults to the interesting plants rather than the first
+forty. Most plants in this field reach the same verdict for the same reason, so
+a prefix of the row would be a flattering sample that hid every case where the
+reasoning did any work. It keeps the minority verdicts, the model
+disagreements, and the multi-flag plants, then fills the rest with an even
+spread of the common case so the ordinary path is represented too.</p>
+
+<p class="back"><a href="index.html">&larr; Overview</a></p>
+
+</body>
+</html>

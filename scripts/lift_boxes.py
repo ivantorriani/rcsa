@@ -21,7 +21,16 @@ fit the soil plane once, build a frame on it, and let the boxes keep their feet
 on the ground with a single shared yaw taken from the direction of the row.
 
 Everything is unitless -- monocular reconstruction fixes shape but not size.
-SCALE below is the one place to apply a real measurement later.
+SCALE below is the one place to record a real measurement later. It is carried
+into the output as metadata rather than multiplied into the coordinates, because
+`cloud_flat.ply` is unitless and two stages draw the boxes on top of it; a
+plants.json in metres against a cloud in reconstruction units would misplace
+every box. Consumers that want metres multiply by `scale` themselves.
+
+Each plant also carries the sightings it was built from, under `members`. The
+clustering already knows which keyframe and which detection every blob came
+from, and a downstream stage that wants to look at the plant's actual pixels --
+to judge colour, or to crop it for a model -- has no way to find them otherwise.
 """
 
 from __future__ import annotations
@@ -41,7 +50,8 @@ WORK = REPO / "work"
 # detections map across by a plain scale factor.
 SRC_W, SRC_H = 640, 480
 
-SCALE = 1.0              # multiply every distance by this once a real measurement exists
+SCALE = 1.0              # metres per reconstruction unit, once a real measurement exists;
+                         # reported, never applied -- see the module docstring
 MIN_POINTS = 40          # a detection with fewer lifted points has no reliable extent
 CLUSTER_EPS = 0.035      # centroid spacing that still counts as the same plant
 MIN_OBSERVATIONS = 3     # a plant seen in fewer keyframes than this is noise
@@ -130,7 +140,8 @@ def main() -> None:
         t_key = "T_window"
 
     # --- lift every detection independently ---------------------------------
-    blobs = []          # (centroid, points, score, keyframe index, camera)
+    blobs = []          # (centroid, points, score, keyframe index, camera,
+                        #  keyframe name, detection index within that keyframe)
     skipped = 0
     for cam, npz_path, src_dir in sources:
         data = np.load(npz_path)
@@ -156,7 +167,7 @@ def main() -> None:
             conf = confs[s].astype(np.float32)
             K, E, T = intrinsics[s], extrinsics[s], transforms[s]
 
-            for det in dets:
+            for k, det in enumerate(dets):
                 poly = det.get("polygon")
                 if poly is None:
                     x1, y1, x2, y2 = det["bbox"]
@@ -166,7 +177,8 @@ def main() -> None:
                 if pts is None:
                     skipped += 1
                     continue
-                blobs.append((pts.mean(0), pts, float(det["score"]), i, cam))
+                blobs.append((pts.mean(0), pts, float(det["score"]), i, cam,
+                              name_of[i], k))
         if len(sources) > 1:
             print(f"  cam{cam}: {len(blobs) - before} detections lifted")
 
@@ -184,7 +196,7 @@ def main() -> None:
     # Cluster on the *corrected* centroids. Clustering in the bent frame would
     # merge plants that drift happened to push together and split ones it pulled
     # apart.
-    blobs = [(apply_model(b[0][None], model)[0], b[1], b[2], b[3], b[4]) for b in blobs]
+    blobs = [(apply_model(b[0][None], model)[0], *b[1:]) for b in blobs]
     centroids = np.stack([b[0] for b in blobs])
     cp = o3d.geometry.PointCloud()
     cp.points = o3d.utility.Vector3dVector(centroids.astype(np.float64))
@@ -215,10 +227,17 @@ def main() -> None:
         plants.append({
             "id": len(plants),
             "centre_ground": centre_local.tolist(),
-            "extent": ((hi - lo) * SCALE).tolist(),
+            "extent": (hi - lo).tolist(),
             "observations": len(members),
             "score": float(np.mean([m[2] for m in members])),
             "points": int(len(pts)),
+            # The sightings this box was fitted to, best-scoring first. Keeping
+            # them is what lets a later stage go back to the plant's own pixels
+            # instead of guessing which keyframe to look at.
+            "members": [{"cam": m[4], "keyframe_idx": int(m[3]),
+                         "keyframe": m[5], "det_index": int(m[6]),
+                         "score": m[2]}
+                        for m in sorted(members, key=lambda m: -m[2])],
             # Which cameras contributed. A plant carrying a ground-level camera
             # has a height that was seen in profile rather than inferred from
             # nadir depth, which is the whole reason for the three-camera work --
@@ -230,8 +249,11 @@ def main() -> None:
     out = {
         "crop": args.crop,
         "cam": args.cam,
+        # Metres per unit, for a consumer to apply. The coordinates below are
+        # always in reconstruction units, so this stays true whatever SCALE is.
         "scale": SCALE,
-        "unitless": SCALE == 1.0,
+        "scale_applied": False,
+        "unitless": True,
         "frame": "straightened ground frame from ground_model.json",
         "plants": plants,
     }

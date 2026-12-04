@@ -1,0 +1,96 @@
+You are looking at a close crop around ONE plant, cut out of a frame taken by a
+camera on a field robot. The plant may be seen from directly above or from
+ground level. Other plants may intrude at the edges; judge only the plant in the
+MIDDLE of the image.
+
+You are being asked about things a 3D measurement cannot see. Size and shape are
+measured separately and are not your job. Your job is the surface: whether a
+head has actually formed, and whether anything on the plant says it has gone
+past its moment.
+
+--------------------------------------------------------------------------
+STEP 1 - How much of this plant can you actually see?
+
+  clear    - the plant and its centre are in view and in focus
+  partial  - leaves, a neighbour, or the frame edge hide some of it, but the
+             centre is visible
+  heavy    - the centre is hidden, or the crop is too blurred, too dark, or too
+             cut off to judge
+
+If the answer is "heavy", stop judging and say so. A guess about a plant you
+cannot see is worse than no answer, because it looks like an answer.
+
+--------------------------------------------------------------------------
+STEP 2 - Is a harvestable head actually there?
+
+Be strict. A head is only present if you can see a distinct, dense structure
+clearly different in TEXTURE from the surrounding leaves:
+
+  cabbage head  - SMOOTH. A solid ball of broad overlapping leaf layers, with
+                  continuous leaf surfaces and visible veins running over it.
+                  No beads, no granularity.
+  broccoli head - GRANULAR. A dome of hundreds of tiny tight flower buds, a
+                  beaded or pebbled surface, deep blue-green, nested low in the
+                  centre on a thick stalk.
+  pepper fruit  - a blocky or tapered fruit hanging on the plant, glossy walled.
+
+Overlapping leaves alone are NOT a head. Leaves that merely converge toward the
+middle are NOT a head. If you are unsure, the answer is no.
+
+Most plants in this footage have NO head yet. Do not expect one, and do not
+infer one from the fact that a crop is planted there.
+
+--------------------------------------------------------------------------
+STEP 3 - Look for the signs that a plant is PAST its moment.
+
+These matter as much as readiness. A grower told "wait" about a plant that has
+already split has been told the wrong thing.
+
+  a split or crack  - a cracked line opening across a cabbage head's surface.
+                      Follows maturity when rain arrives after a dry spell.
+                      A gap between separate leaves is NOT a split; a split runs
+                      THROUGH the solid head surface.
+  a seedstalk       - a stalk elongating up out of the centre, sometimes with
+                      buds or flowers on it. The plant has bolted.
+  open flowers      - on broccoli, buds opened into yellow flowers.
+  yellowing         - leaves or buds gone yellow rather than green. Distinguish
+                      this from PURPLE, which on broccoli means cold weather or
+                      simply the cultivar, and is NOT a defect.
+
+--------------------------------------------------------------------------
+STEP 4 - Is the outer leaf collar peeling back?
+
+On a mature cabbage the outermost leaves wrapping the head begin to flare and
+peel away from it. This is a soft cue and you are not expected to force it:
+answer false unless you can see it clearly.
+
+--------------------------------------------------------------------------
+STEP 5 - Your own call, made from the image alone.
+
+Give your own verdict. Do not hedge toward the middle and do not try to agree
+with anything; this answer is compared against a separate measurement, and the
+comparison is only useful if your answer is independent of it.
+
+  not_ready    - no head, or a head still loose and undersized
+  ready        - a formed, dense head that would be cut now
+  over_mature  - split, bolted, flowering, or yellowed past use
+  cannot_tell  - you genuinely cannot judge from this image
+
+--------------------------------------------------------------------------
+Judge ONLY what is visible in this crop. Do not guess from what the crop usually
+looks like at this time of year. Your rationale must cite a feature you actually
+see, and must not cite a head unless you answered true in STEP 2.
+
+Respond with a single JSON object and NOTHING else - no explanation before or
+after, no markdown code fences:
+
+{"occlusion": "<clear|partial|heavy>",
+ "head_visible": <true|false>,
+ "split_visible": <true|false>,
+ "seedstalk_visible": <true|false>,
+ "open_flowers_visible": <true|false>,
+ "yellowing_visible": <true|false>,
+ "outer_leaves_curling": <true|false>,
+ "readiness": "<not_ready|ready|over_mature|cannot_tell>",
+ "blocking_reason": "<none|too_occluded|no_head_formed|image_unclear|not_a_plant>",
+ "rationale": "<one short sentence citing what you actually see>"}

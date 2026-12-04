@@ -13,7 +13,8 @@
 <p>This project asks whether an autonomous field robot can decide, on its own,
 which crops are ready to harvest. The platform is a farm-ng AMIGA carrying a
 rig of three cameras, driven down rows of cabbage, broccoli and peppers. The
-work is split into two tracks, each attacking a different half of that question.</p>
+work began as two tracks, each attacking a different half of that question, and
+a third page now covers what happens when they are made to meet.</p>
 
 <p>The first track asks what a crop <em>is</em> and what stage it has reached,
 treating each video frame as an isolated image for a vision-language model to
@@ -38,6 +39,9 @@ libraries were chosen and why, and what each approach cannot yet do.</p>
   <li><a href="vlm.html"><strong>VLM Baseline</strong></a> —
       benchmarking three vision-language models on identifying crop type and
       growth stage from single frames.</li>
+  <li><a href="harvestability.html"><strong>Harvest Decisions</strong></a> &mdash;
+      where the two tracks meet: a ready / not ready / confused verdict per
+      plant, and a log of why each one was reached or refused.</li>
 </ul>
 
 <h2>The footage</h2>
