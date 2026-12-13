@@ -104,11 +104,14 @@ RESULTS = REPO / "results" / "field"
 
 # Fallbacks only. The real palette comes from palette.py, off the footage.
 PALETTE = {
-    "accent": "#7af15c",
-    "provisional": "#768572",
-    "soil": "#4f3e3a",
-    "soil_dark": "#312522",
-    "soil_light": "#705c58",
+    "accent": "#8ef15c",
+    "provisional": "#788572",
+    "leaf": "#66a049",
+    "leaf_hi": "#a7dd81",
+    "leaf_lo": "#172b11",
+    "soil": "#4f3f3a",
+    "soil_dark": "#312622",
+    "soil_light": "#705e58",
 }
 PALETTE_KEYS = tuple(PALETTE)
 
@@ -186,25 +189,14 @@ PAGE = r"""<!doctype html>
                  background:rgba(20,26,22,.85); }
 
   /* readout, bottom left -- three dim lines, no chrome */
-  /* the readout sits over soil now, not black, so it needs its own contrast */
-  #hud { position:absolute; left:18px; bottom:16px; pointer-events:none;
-         font-family:var(--mono); font-size:11px; line-height:1.6;
-         color:#aeb6b2; font-variant-numeric:tabular-nums;
-         text-shadow:0 1px 4px rgba(0,0,0,.95), 0 0 14px rgba(0,0,0,.8); }
-  #hud .a { color:#e8ece9; }
-  #hud .warn { color:#d6a24a; }
+  #vlabel .warn { color:#e7b25c; }
 </style>
 <div id="stage">
   <canvas id="c"></canvas>
   <div id="vid">
     <video id="v" muted playsinline autoplay loop></video>
     <canvas id="ov"></canvas>
-    <div id="vlabel"><span>nadir camera</span><span id="vstate"></span></div>
-  </div>
-  <div id="hud">
-    <div id="h1" class="a"></div>
-    <div id="h2"></div>
-    <div id="h3"></div>
+    <div id="vlabel"><span id="vsrc">nadir camera</span><span id="vstate"></span></div>
   </div>
   <div id="ctl"><button id="next">Next clip &rsaquo;</button></div>
 </div>
@@ -231,6 +223,7 @@ function mul(a,b){const o=new Float32Array(16);
 const hex=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,
               parseInt(h.slice(5,7),16)/255];
 const ACCENT=hex(PAL.accent), DIM=hex(PAL.provisional);
+const LEAF=hex(PAL.leaf), LEAF_HI=hex(PAL.leaf_hi), LEAF_LO=hex(PAL.leaf_lo);
 const SOIL=hex(PAL.soil), SOIL_D=hex(PAL.soil_dark), SOIL_L=hex(PAL.soil_light);
 const BG=[0.027,0.031,0.039];
 
@@ -252,6 +245,22 @@ const CUBE=(()=>{const p=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],
 // kind tag and the fragment shader branches on it: a box is translucent with a
 // bright edge, the rig is solid and lit. Two programs would duplicate the
 // vertex path for no gain.
+// A cabbage, at the resolution this page has any business claiming: an
+// ellipsoid inscribed in the box, with creases running out from the crown. The
+// box says where the detector put something; the head says what the something
+// was. Nothing about the shape is measured -- the extents are the box's, and
+// the box is already an assumed size -- so it stays a smooth solid rather than
+// pretending to leaf geometry it does not have.
+const DOME=(()=>{const S=22,R=13,v=[];
+  const q=(i,j)=>{const u=i/S*Math.PI*2, a=j/R*Math.PI;
+    return [0.5*Math.sin(a)*Math.cos(u), 0.5*Math.sin(a)*Math.sin(u),
+            0.5*Math.cos(a)];};
+  for(let j=0;j<R;j++) for(let i=0;i<S;i++){
+    const a=q(i,j), b=q(i+1,j), c=q(i+1,j+1), d=q(i,j+1);
+    for(const w of [a,b,c,a,c,d]) v.push(w[0],w[1],w[2], w[0]*2,w[1]*2,w[2]*2);}
+  return new Float32Array(v);})();
+const DOME_N=DOME.length/6;
+
 const VS=`#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
@@ -307,15 +316,63 @@ void main(){
   // edge turns into a crawling line of aliasing
   float aa = fwidth(edge);
   float rim = 1.0 - smoothstep(uRim*0.45 - aa, uRim*1.35 + aa, edge);
-  vec3 base = mix(uDim, uAccent, conf);
+  vec3 base = mix(mix(uDim, uAccent, 0.45), uAccent, conf);
   float lift = 0.70 + 0.30 * clamp(vNrm.z, 0.0, 1.0);
-  vec3 fill = base * lift * (0.50 + 0.22 * fresh);
-  vec3 rimc = mix(base, vec3(1.0), 0.18 + 0.22 * fresh);
-  float aFill = (0.09 + 0.15 * conf) * (vNrm.z > 0.5 ? 1.5 : 1.0);
-  float aRim  = 0.50 + 0.45 * conf;
+  vec3 fill = base * lift * (0.44 + 0.16 * fresh);
+  vec3 rimc = mix(base, vec3(1.0), 0.02 + 0.14 * fresh);
+  float aFill = (0.10 + 0.15 * conf) * (vNrm.z > 0.5 ? 1.35 : 1.0);
+  float aRim  = 0.82 + 0.18 * conf;
   vec3 col = mix(fill, rimc, rim);
   float a = mix(aFill, aRim, rim) * anim * fade;
   o = vec4(mix(uBg, col, fade), a);
+}`;
+
+const HVS=`#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec3 iCtr;
+layout(location=3) in vec3 iExt;
+layout(location=4) in vec4 iMeta;
+uniform mat4 uVP; uniform vec3 uEye;
+out vec3 vN; out vec3 vL; out vec4 vM; out float vDist;
+void main(){
+  float scl = mix(0.50, 0.94, iMeta.y);
+  vec3 e = iExt * vec3(scl, scl, scl*1.06);
+  vec3 w = iCtr + aPos * e;
+  gl_Position = uVP * vec4(w,1.0);
+  // an ellipsoid's normal is not its sphere's normal once the axes differ
+  vN = normalize(aNrm / max(e, vec3(1e-4)));
+  vL = aPos; vM = iMeta; vDist = length(w - uEye);
+}`;
+const HFS=`#version 300 es
+precision highp float;
+in vec3 vN; in vec3 vL; in vec4 vM; in float vDist;
+uniform vec3 uLeaf, uLeafHi, uLeafLo, uDim, uBg; uniform float uFade;
+out vec4 o;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+float vn(vec2 p){
+  vec2 i = floor(p), f = fract(p), u = f*f*(3.0-2.0*f);
+  return mix(mix(h21(i), h21(i+vec2(1,0)), u.x),
+             mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y);
+}
+void main(){
+  float up = clamp(vN.z, 0.0, 1.0);
+  float lam = clamp(dot(vN, normalize(vec3(0.32,0.46,0.83))), 0.0, 1.0);
+  float ang = atan(vL.y, vL.x);
+  float r = clamp(length(vL.xy) * 2.0, 0.0, 1.0);     // 0 crown, 1 equator
+  // wrapper leaves: creases radiating from the crown, deepening outwards
+  float crease = 0.5 + 0.5*sin(ang*7.0 + r*2.4 + vn(vL.xy*9.0)*1.6);
+  float mott = vn(vL.xy*26.0 + vL.z*7.0);
+  vec3 col = mix(uLeafLo, uLeaf, 0.34 + 0.66*mix(1.0, crease, 0.70*r));
+  col = mix(col, uLeafHi, 0.60*up*up*(0.35 + 0.65*lam) + 0.13*mott);
+  // the creases shade as well as colour, and deepen towards the outside the
+  // way a head's wrapper leaves do
+  col *= (0.74 + 0.34*lam) * (0.82 + 0.30*mix(1.0, crease, r));
+  // a plant seen twice is still a guess at a plant, but only a little greyer
+  // for it -- the box above it is where that argument is made
+  col = mix(mix(uDim*0.8, col, 0.72), col, vM.x);
+  float fade = clamp(1.0 - vDist/uFade, 0.10, 1.0);
+  o = vec4(mix(uBg, col, fade), 1.0);
 }`;
 
 // Soil. Three octave bands do different jobs: broad for patchiness, clods for
@@ -385,12 +442,25 @@ void main(){ vQ = aQ; vA = iD.w;
   gl_Position = uVP * vec4(iD.xy + aQ*iD.z, 0.0015, 1.0); }`;
 const SFS=`#version 300 es
 precision highp float;
-in vec2 vQ; in float vA; uniform vec3 uAccent; out vec4 o;
+in vec2 vQ; in float vA;
+uniform vec3 uAccent, uLeaf, uLeafLo;
+out vec4 o;
 void main(){
   float d = length(vQ);
-  float core = 1.0 - smoothstep(0.05, 0.92, d);
-  float ring = smoothstep(0.80, 0.91, d) * (1.0 - smoothstep(0.91, 1.0, d));
-  o = vec4(uAccent * ring, (core*0.50 + ring*0.45) * vA);
+  float ang = atan(vQ.y, vQ.x);
+  float shadow = 1.0 - smoothstep(0.10, 0.86, d);
+  // the outer leaves, which on a cabbage spread past the head and so past the
+  // box drawn round it: six lobes with tips and gaps, not a soft ring, because
+  // a soft ring at this size reads as a glow and a glow reads as a signal
+  float k = sin(ang*6.0);
+  float lobe = 0.56 + 0.28*pow(abs(k), 0.55);
+  float skirt = 1.0 - smoothstep(lobe - 0.07, lobe, d);
+  vec3 leaf = mix(uLeafLo, uLeaf, 0.34 + 0.66*abs(k)) * (1.02 - 0.34*d);
+  float ring = smoothstep(0.50, 0.545, d) * (1.0 - smoothstep(0.545, 0.60, d));
+  vec4 c = vec4(0.0, 0.0, 0.0, shadow*0.55);
+  c = mix(c, vec4(leaf, max(c.a, skirt*0.86)), skirt);
+  c = mix(c, vec4(uAccent, max(c.a, ring*0.80)), ring);
+  o = vec4(c.rgb, c.a * vA);
 }`;
 
 // The travelled path, as a ribbon rather than GL_LINES: line width above 1px
@@ -431,7 +501,9 @@ function U(p,names){const m={};for(const n of names)m[n]=gl.getUniformLocation(p
 const P=prog(VS,FS), uP=U(P,['uVP','uEye','uAccent','uDim','uBg','uFade','uRim']);
 const G=prog(GVS,GFS), uG=U(G,['uVP','uSoil','uSoilD','uSoilL','uBg','uEye',
                                 'uFade','uField']);
-const S=prog(SVS,SFS), uS=U(S,['uVP','uAccent']);
+const S=prog(SVS,SFS), uS=U(S,['uVP','uAccent','uLeaf','uLeafLo']);
+const H=prog(HVS,HFS), uH=U(H,['uVP','uEye','uLeaf','uLeafHi','uLeafLo','uDim',
+                               'uBg','uFade']);
 const R=prog(RVS,RFS), uR=U(R,['uVP','uAccent','uProg']);
 
 // ------------------------------------------------------------------- buffers
@@ -458,6 +530,21 @@ const boxBuf=gl.createBuffer(), box=new Float32Array(MAXN*11);
 gl.bindBuffer(gl.ARRAY_BUFFER,boxBuf);
 gl.bufferData(gl.ARRAY_BUFFER,box.byteLength,gl.DYNAMIC_DRAW);
 const boxVao=instVao(boxBuf);
+
+// Same instance buffer as the boxes -- one plant, two meshes, one upload.
+const domeBuf=gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER,domeBuf);
+gl.bufferData(gl.ARRAY_BUFFER,DOME,gl.STATIC_DRAW);
+const domeVao=gl.createVertexArray(); gl.bindVertexArray(domeVao);
+gl.bindBuffer(gl.ARRAY_BUFFER,domeBuf);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+gl.bindBuffer(gl.ARRAY_BUFFER,boxBuf);
+[[2,3,0],[3,3,12],[4,4,24]].forEach(function(q){
+  gl.enableVertexAttribArray(q[0]);
+  gl.vertexAttribPointer(q[0],q[1],gl.FLOAT,false,STRIDE,q[2]);
+  gl.vertexAttribDivisor(q[0],1);});
+gl.bindVertexArray(null);
 
 const RIG_MAX=24;
 const rigBuf=gl.createBuffer(), rig=new Float32Array(RIG_MAX*11);
@@ -542,8 +629,7 @@ const vid=document.getElementById('v');
 const ov=document.getElementById('ov');
 const octx=ov.getContext('2d');
 const vstate=document.getElementById('vstate');
-const h1=document.getElementById('h1'), h2=document.getElementById('h2'),
-      h3=document.getElementById('h3');
+const vsrc=document.getElementById('vsrc');
 document.getElementById('vid').onclick=()=>{vid.paused?vid.play():vid.pause();};
 document.getElementById('next').onclick=()=>loadScene((SI+1)%SCENES.length);
 addEventListener('keydown',e=>{
@@ -597,11 +683,8 @@ function loadScene(i){
   SI=i; D=SCENES[i]; prep(D);
   buildStatic();
   tYaw=yaw=-0.62; tPitch=pitch=0.80; tDist=dist=Math.max(2.35,span*1.9+0.95);
-  h1.textContent=D.crop+' · clip '+(i+1)+' / '+SCENES.length;
-  h3.innerHTML='<span'+(D.parked?' class="warn"':'')+'>'+
-    (D.parked?'rig parked for this window · no new ground swept'
-             :'built at '+D.fps_built.toFixed(0)+' fps · '+D.rt.toFixed(1)+
-              '× real time · height assumed')+'</span>';
+  vsrc.innerHTML='nadir camera'+
+    (D.parked?' · <span class="warn">rig parked</span>':'');
   vid.src='data:video/mp4;base64,'+D.clip;
   vid.currentTime=0;
   tryPlay();}
@@ -722,10 +805,9 @@ function fillRig(tf){
   return n;}
 
 // ------------------------------------------------------------------ plants
-let nConf=0;
 function fillBoxes(tf){
   const f=Math.max(0,Math.min(D.frames-1,Math.floor(tf)));
-  let n=0; nConf=0;
+  let n=0;
   for(const p of D.plants){
     const seen=p.seen[f];
     if(seen<1) continue;
@@ -735,7 +817,6 @@ function fillBoxes(tf){
     const a=Math.max(0,Math.min(1,(tf-p.first)/(D.fps*0.42)));
     const anim=1-Math.pow(1-a,3);
     const ok=seen>=D.min_obs;
-    if(ok) nConf++;
     const o=n*11;
     box[o]=p.centre[0]; box[o+1]=p.centre[1]; box[o+2]=p.extent[2]/2;
     box[o+3]=p.extent[0]; box[o+4]=p.extent[1]; box[o+5]=p.extent[2];
@@ -743,7 +824,7 @@ function fillBoxes(tf){
     box[o+10]=0;
     const s=n*4;
     sh[s]=p.centre[0]; sh[s+1]=p.centre[1];
-    sh[s+2]=Math.max(p.extent[0],p.extent[1])*0.60*(0.4+0.6*anim);
+    sh[s+2]=Math.max(p.extent[0],p.extent[1])*0.70*(0.45+0.55*anim);
     sh[s+3]=anim*(ok?1:0.55);
     n++;}
   if(n){
@@ -805,10 +886,21 @@ function frame_(now){
     gl.useProgram(S);
     gl.uniformMatrix4fv(uS.uVP,false,VP);
     gl.uniform3fv(uS.uAccent,ACCENT);
+    gl.uniform3fv(uS.uLeaf,LEAF); gl.uniform3fv(uS.uLeafLo,LEAF_LO);
     gl.bindVertexArray(shVao);
     gl.drawArraysInstanced(gl.TRIANGLES,0,6,n);}
 
   gl.depthMask(true);
+  if(n){
+    gl.useProgram(H);
+    gl.uniformMatrix4fv(uH.uVP,false,VP);
+    gl.uniform3fv(uH.uEye,eye);
+    gl.uniform3fv(uH.uLeaf,LEAF); gl.uniform3fv(uH.uLeafHi,LEAF_HI);
+    gl.uniform3fv(uH.uLeafLo,LEAF_LO); gl.uniform3fv(uH.uDim,DIM);
+    gl.uniform3fv(uH.uBg,BG); gl.uniform1f(uH.uFade,fade);
+    gl.bindVertexArray(domeVao);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,DOME_N,n);}
+
   const m=fillRig(tf);
   gl.useProgram(P);
   gl.uniformMatrix4fv(uP.uVP,false,VP);
@@ -817,7 +909,7 @@ function frame_(now){
   gl.uniform3fv(uP.uDim,DIM);
   gl.uniform3fv(uP.uBg,BG);
   gl.uniform1f(uP.uFade,fade);
-  gl.uniform1f(uP.uRim,0.0065);
+  gl.uniform1f(uP.uRim,0.0090);
   gl.bindVertexArray(rigVao);
   gl.drawArraysInstanced(gl.TRIANGLES,0,36,m);
 
@@ -832,8 +924,6 @@ function frame_(now){
   // to read and cheap enough to ignore
   if(now-lastText>120){
     lastText=now;
-    h2.textContent=nConf+' plants · '+(n-nConf)+' provisional · t '
-      +(tf/D.fps).toFixed(2)+' s';
     const fr=Math.floor(tf);
     vstate.textContent='frame '+fr+(D.detMap[fr]?' · detector':' · held');}
   requestAnimationFrame(frame_);}

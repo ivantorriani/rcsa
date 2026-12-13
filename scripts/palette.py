@@ -159,6 +159,11 @@ def build(crop: str, src: Path) -> dict:
                           "pixels": int(len(soil_px))},
         # measured hue, drawable S and V
         "accent": hexof(ph, max(0.62, min(0.88, ps * 3.2)), max(0.74, min(0.95, pv * 1.9))),
+        # the head itself, which is drawn as a surface and not as a signal, so
+        # it keeps far more of the measured saturation than the accent does
+        "leaf": hexof(ph, min(0.58, ps * 3.4), min(0.64, pv * 1.26)),
+        "leaf_hi": hexof(ph - 5, min(0.44, ps * 2.6), min(0.88, pv * 1.74)),
+        "leaf_lo": hexof(ph + 7, min(0.66, ps * 3.8), max(0.12, pv * 0.34)),
         "accent_deep": hexof(ph, max(0.70, min(0.95, ps * 3.4)), max(0.34, pv * 0.85)),
         "provisional": hexof(ph, 0.14, 0.52),
         "soil": hexof(sh, min(0.45, ss * 1.5), min(0.42, sv * 1.0)),
