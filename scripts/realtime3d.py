@@ -1003,7 +1003,8 @@ def main() -> None:
     if args.html:
         import realtime_viewer
         realtime_viewer.render(
-            payload, REPO / "results" / "field" / f"{args.crop}_realtime.html")
+            payload, REPO / "results" / "field" / f"{args.crop}_realtime.html",
+            palette=realtime_viewer.load_palette(out_dir))
 
 
 if __name__ == "__main__":
