@@ -17,9 +17,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from viewer_shell import build_page
 
 REPO = Path(__file__).resolve().parent.parent
 WORK = REPO / "work"
@@ -76,6 +80,17 @@ def main() -> None:
     plants = plants_doc["plants"]
 
     traces = []
+    # Every sidebar row owns the indices of the traces it switches, so a group
+    # that takes three traces to draw (mesh, edges, hover points) still reads
+    # and toggles as one thing.
+    layers: list = []
+
+    def add_layer(new_traces, label, colour, count, on=True):
+        idx = list(range(len(traces), len(traces) + len(new_traces)))
+        traces.extend(new_traces)
+        layers.append((label, colour, f"{count:,}" if isinstance(count, int) else count,
+                       idx, on))
+
     if args.no_cloud:
         # Extent still has to come from somewhere for the axis ranges; the boxes
         # themselves define it when the cloud is not drawn.
@@ -127,7 +142,8 @@ def main() -> None:
                 name=name, hoverinfo="skip", visible=True if visible else "legendonly")
 
         if src is None:
-            traces.append(cloud_trace(ground, rgb, "point cloud"))
+            add_layer([cloud_trace(ground, rgb, "point cloud")],
+                      "point cloud", "#8a8a8a", len(ground))
         else:
             # True colour, split by camera so each can be switched off. A second
             # flat-coloured copy of each camera, hidden until clicked, answers
@@ -135,8 +151,8 @@ def main() -> None:
             for c in sorted(np.unique(src)):
                 m = src == c
                 label = CAM_LABEL.get(str(c), f"cam{c}")
-                traces.append(cloud_trace(ground[m], rgb[m],
-                                          f"{label} cloud — {int(m.sum()):,} pts"))
+                add_layer([cloud_trace(ground[m], rgb[m], f"{label} cloud")],
+                          f"{label} cloud", "#8a8a8a", int(m.sum()))
             # Schematic copies: one flat colour per camera, hidden until asked
             # for. Thinned hard, because their job is to show where each camera
             # put points, not to render the canopy.
@@ -144,10 +160,12 @@ def main() -> None:
             for c in sorted(np.unique(src)):
                 m = np.where(src == c)[0][::thin]
                 label = CAM_LABEL.get(str(c), f"cam{c}")
-                traces.append(cloud_trace(ground[m],
-                                          CAM_COLOR.get(str(c), BOX_COLOR),
-                                          f"{label} cloud, flat colour",
-                                          visible=False, size=1.6))
+                add_layer([cloud_trace(ground[m],
+                                       CAM_COLOR.get(str(c), BOX_COLOR),
+                                       f"{label} cloud, flat colour",
+                                       visible=False, size=1.6)],
+                          f"{label.split()[0]} flat colour", CAM_COLOR.get(str(c), BOX_COLOR),
+                          len(m), on=False)
 
     # One mesh for every box, merged into a single trace so the legend toggle
     # turns all of them on and off at once.
@@ -210,14 +228,14 @@ def main() -> None:
                 groups.setdefault(key, []).append(p)
             for key in sorted(groups, key=lambda k: (len(k), k)):
                 subset = groups[key]
-                colour = (CAM_COLOR.get(key) if len(key) == 1 else "#b388ff")
+                colour = (CAM_COLOR.get(key) if len(key) == 1 else "#b388ff") or BOX_COLOR
                 label = (CAM_LABEL.get(key, f"cam{key}") if len(key) == 1
-                         else f"seen by {key.replace('+', ' + cam').replace(key[0], 'cam' + key[0], 1)}")
-                traces.extend(box_traces(subset, colour or BOX_COLOR,
-                                         f"{label} — {len(subset)} plants"))
+                         else "cam" + " + cam".join(key.split("+")))
+                add_layer(box_traces(subset, colour, f"{label} plants"),
+                          f"{label} plants", colour, len(subset))
         else:
-            traces.extend(box_traces(plants, BOX_COLOR,
-                                     f"plant boxes — {len(plants)}"))
+            add_layer(box_traces(plants, BOX_COLOR, "plant boxes"),
+                      "plant boxes", BOX_COLOR, len(plants))
 
     # The strip is roughly 10 long by 1.7 across by 0.9 tall. Drawn to true
     # proportions it renders as an unreadable sliver, so the two short axes are
@@ -231,42 +249,96 @@ def main() -> None:
     # Camera presets. The nadir camera only ever saw the bed from above, so
     # "along the row" and "across the row" are synthetic viewpoints -- that is
     # the entire point of reconstructing it.
+    # Eye distances are deliberately short. Plotly frames the whole scene cube,
+    # and because the two short axes are compressed that cube is mostly empty
+    # air -- at the default distance the field renders as a ribbon adrift in a
+    # black page. These pull the camera in until the strip carries the frame.
     views = {
-        "Top (nadir)":   dict(eye=dict(x=0, y=0, z=2.2), up=dict(x=0, y=1, z=0)),
-        "Along the row": dict(eye=dict(x=2.2, y=0, z=0.5), up=dict(x=0, y=0, z=1)),
-        "Across the row": dict(eye=dict(x=0, y=2.2, z=0.5), up=dict(x=0, y=0, z=1)),
-        "Oblique":       dict(eye=dict(x=1.5, y=1.5, z=1.2), up=dict(x=0, y=0, z=1)),
-        "Ground level":  dict(eye=dict(x=1.8, y=0.4, z=0.12), up=dict(x=0, y=0, z=1)),
+        "Top (nadir)":   dict(eye=dict(x=0, y=0, z=1.15), up=dict(x=0, y=1, z=0)),
+        "Along the row": dict(eye=dict(x=1.25, y=0, z=0.28), up=dict(x=0, y=0, z=1)),
+        "Across the row": dict(eye=dict(x=0, y=1.25, z=0.28), up=dict(x=0, y=0, z=1)),
+        "Oblique":       dict(eye=dict(x=0.95, y=0.85, z=0.65), up=dict(x=0, y=0, z=1)),
+        "Ground level":  dict(eye=dict(x=1.05, y=0.25, z=0.07), up=dict(x=0, y=0, z=1)),
     }
+
+    # Axis furniture is deliberately quiet. The default grid is bright enough
+    # to read as data; at this density it competes with the cloud.
+    axis = dict(
+        backgroundcolor="rgba(0,0,0,0)", gridcolor="#1f1f1f", zerolinecolor="#2a2a2a",
+        showbackground=False, color="#5c5c5c",
+        tickfont=dict(size=9, color="#5c5c5c", family="ui-monospace, Menlo, monospace"),
+    )
+    TITLE_FONT = dict(size=11, color="#8a8a8a")
+
+    def ax(label):
+        return dict(title=dict(text=label, font=TITLE_FONT), **axis)
 
     fig = go.Figure(data=traces)
     fig.update_layout(
-        title=(f"{args.crop} — {'all three cameras' if args.fused else f'cam{args.cam}'} — {len(plants)} plants "
-               f"({'unitless' if plants_doc['unitless'] else 'scaled'})"),
         template="plotly_dark",
+        paper_bgcolor="#000", plot_bgcolor="#000",
+        showlegend=False,            # the sidebar is the legend now
         scene=dict(
-            xaxis_title="along the row", yaxis_title="across the row",
-            zaxis_title="height above soil",
+            xaxis=ax("along the row"),
+            yaxis=ax("across the row"),
+            zaxis=ax("height above soil"),
             aspectmode="manual", aspectratio=aspect,
             # Open on the view the first button names, so the highlighted button
             # and what you are actually looking at agree.
             camera=views["Top (nadir)"],
         ),
-        margin=dict(l=0, r=0, t=46, b=0),
-        updatemenus=[dict(
-            type="buttons", direction="right", x=0.02, y=0.98,
-            bgcolor="#222", font=dict(color="#eee"),
-            buttons=[dict(label=name, method="relayout",
-                          args=[{"scene.camera": cam}])
-                     for name, cam in views.items()],
-        )],
+        margin=dict(l=0, r=0, t=0, b=0),
+        autosize=True,
+        hoverlabel=dict(
+            bgcolor="#121212", bordercolor="#3a3a3a",
+            font=dict(family="ui-monospace, Menlo, monospace", size=11, color="#f5f5f5"),
+        ),
+    )
+
+    plot_html = fig.to_html(full_html=False, include_plotlyjs="inline",
+                            div_id="viewport",
+                            config={"displayModeBar": False, "responsive": True})
+
+    cams_used = sorted({str(c) for p in plants for c in p.get("cameras", [])}) or [args.cam]
+    unitless = plants_doc["unitless"]
+    scope = "all three cameras" if args.fused else CAM_LABEL.get(args.cam, f"cam{args.cam}")
+    drawn_pts = 0 if args.no_cloud else len(ground)
+
+    page = build_page(
+        title=f"{args.crop} — {scope} — {len(plants)} plants",
+        kicker="RCSA · field reconstruction",
+        name=args.crop,
+        stats=[
+            ("Plants", f"{len(plants):,}", False),
+            ("Cameras", str(len(cams_used)), False),
+            ("Points drawn", f"{drawn_pts:,}" if drawn_pts else "—", False),
+            ("Scale", "unitless" if unitless else "metric", bool(unitless)),
+        ],
+        views=views,
+        layers=layers,
+        readout=[
+            ("along the row", f"{span[0]:.2f}"),
+            ("across the row", f"{span[1]:.2f}"),
+            ("height", f"{span[2]:.2f}"),
+            ("y stretch", f"{aspect['y'] / (span[1] / span[0]):.1f}x"),
+            ("z stretch", f"{aspect['z'] / (span[2] / span[0]):.1f}x"),
+        ],
+        footnotes=[
+            "<b>Axes are stretched.</b> The strip is ~10 long by 1.7 across by "
+            "0.9 tall; drawn true it renders as an unreadable sliver. Tick values "
+            "are unchanged.",
+            "<b>Unitless.</b> A single moving camera recovers shape, not size. One "
+            "known distance converts every figure to centimetres."
+            if unitless else "<b>Metric.</b> Scaled from a known distance.",
+        ],
+        plot_html=plot_html,
     )
 
     RESULTS.mkdir(parents=True, exist_ok=True)
     suffix = "_boxes" if args.no_cloud else ""
     label = "fused" if args.fused else f"cam{args.cam}"
     out = RESULTS / f"{args.crop}_{label}{suffix}.html"
-    fig.write_html(str(out), include_plotlyjs="inline")
+    out.write_text(page, encoding="utf-8")
     size_mb = out.stat().st_size / 1e6
     drawn = "boxes only" if args.no_cloud else f"{len(ground):,} points"
     print(f"{len(plants)} plants, {drawn} -> {out.relative_to(REPO)} ({size_mb:.1f} MB)")

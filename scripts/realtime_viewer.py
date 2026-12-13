@@ -87,52 +87,88 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <title>__TITLE__</title>
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark;
+    --canvas:#000; --surface:#0a0a0a; --panel:#121212;
+    --line:#1e1e1e; --line-hi:#3a3a3a;
+    --ink:#f5f5f5; --ink-2:#a1a1a1; --ink-3:#5c5c5c;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; }
   * { box-sizing: border-box; }
-  body { margin:0; background:#0b0d10; color:#d6d9de;
-         font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  body { margin:0; background:var(--canvas); color:var(--ink);
+         font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
   #wrap { position:fixed; inset:0; display:flex; flex-direction:column; }
-  #head { padding:13px 18px 9px; border-bottom:1px solid #1c2026; }
-  h1 { margin:0 0 3px; font-size:15px; font-weight:600; letter-spacing:.2px; }
-  #sub { color:#7d848e; font-size:12px; }
-  #sub b { color:#b9bec6; font-weight:600; }
-  #stage { position:relative; flex:1; min-height:0; }
+
+  /* header: identity block then a strip of readout fields, same as the
+     reconstruction viewers so the two read as one tool. */
+  #head { display:flex; align-items:stretch; background:var(--surface);
+          border-bottom:1px solid var(--line); }
+  .ident { padding:10px 16px; border-right:1px solid var(--line); min-width:232px; }
+  .kicker { font-size:10px; letter-spacing:.14em; text-transform:uppercase;
+            color:var(--ink-3); }
+  h1 { margin:2px 0 0; font-family:var(--mono); font-size:13px; font-weight:400;
+       color:var(--ink); letter-spacing:0; }
+  #sub { display:flex; overflow-x:auto; }
+  .stat { padding:10px 18px; border-right:1px solid var(--line); white-space:nowrap; }
+  .stat .k { font-size:10px; letter-spacing:.12em; text-transform:uppercase;
+             color:var(--ink-3); }
+  .stat .v { font-family:var(--mono); font-size:13px; color:var(--ink);
+             font-variant-numeric:tabular-nums; margin-top:2px; }
+  .stat .v.warn { color:#e0a33e; }
+
+  #stage { position:relative; flex:1; min-height:0; background:var(--canvas); }
   #c { position:absolute; inset:0; width:100%; height:100%; display:block;
        cursor:grab; }
   #c:active { cursor:grabbing; }
+  #hint { position:absolute; left:14px; bottom:12px; font-size:11px;
+          color:var(--ink-3); pointer-events:none; }
+
+  /* square corners, 1px border, no shadow -- it is an instrument inset,
+     not a card floating over a page. */
   #vid { position:absolute; top:14px; right:14px; width:32%; max-width:400px;
-         min-width:220px; border:1px solid #2a3038; border-radius:7px;
-         overflow:hidden; background:#000;
-         box-shadow:0 10px 34px rgba(0,0,0,.6); }
+         min-width:220px; border:1px solid var(--line-hi); overflow:hidden;
+         background:#000; }
   #vid video { display:block; width:100%; }
   #ov { position:absolute; inset:0; width:100%; height:100%; }
   #vlabel { position:absolute; left:0; right:0; bottom:0; padding:4px 8px;
-            background:linear-gradient(transparent,rgba(0,0,0,.82));
-            font-size:10.5px; color:#aeb4bd; letter-spacing:.3px;
+            background:linear-gradient(transparent,rgba(0,0,0,.85));
+            font-family:var(--mono); font-size:10px; color:var(--ink-2);
             display:flex; justify-content:space-between; }
-  #foot { padding:10px 18px 12px; border-top:1px solid #1c2026;
-          display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+
+  /* transport */
+  #foot { padding:8px 16px; border-top:1px solid var(--line);
+          background:var(--surface);
+          display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   #scrub { flex:1; min-width:190px; accent-color:__ACCENT__; }
-  button { background:#1a1e24; color:#d6d9de; border:1px solid #2a3038;
-           border-radius:5px; padding:5px 14px; font-size:13px; cursor:pointer; }
-  button:hover { background:#222730; }
-  #read { font-variant-numeric:tabular-nums; color:#9aa1ab; font-size:12px;
-          min-width:215px; }
-  #pick { display:flex; align-items:center; gap:11px; flex-wrap:wrap;
-          margin:0 18px 14px; padding:8px 11px; border:1px solid #232830;
-          border-radius:6px; background:#12151a; }
-  #pick button { padding:4px 12px; font-size:12.5px; }
-  #pickinfo { color:#8b929c; font-size:11.5px; }
-  #pickinfo b { color:#c6ccd4; }
-  .warn { color:#d8a657; }
+  button { background:transparent; color:var(--ink-2); border:1px solid var(--line-hi);
+           border-radius:0; padding:4px 12px; font-size:12px; cursor:pointer;
+           font-family:inherit; }
+  button:hover { background:var(--panel); color:var(--ink); }
+  #read { font-family:var(--mono); font-variant-numeric:tabular-nums;
+          color:var(--ink-2); font-size:11px; min-width:215px; text-align:right; }
+
+  /* clip selector: labelled fields, not a sentence of separators */
+  #pick { display:flex; align-items:stretch; gap:0; flex-wrap:wrap;
+          border-top:1px solid var(--line); background:var(--surface); }
+  #pick .btns { display:flex; gap:8px; align-items:center; padding:8px 16px;
+                border-right:1px solid var(--line); }
+  #pickinfo { display:flex; overflow-x:auto; }
+  #pickinfo .f { padding:8px 16px; border-right:1px solid var(--line);
+                 white-space:nowrap; }
+  #pickinfo .f .k { font-size:10px; letter-spacing:.12em; text-transform:uppercase;
+                    color:var(--ink-3); }
+  #pickinfo .f .v { font-family:var(--mono); font-size:12px; color:var(--ink-2);
+                    font-variant-numeric:tabular-nums; margin-top:2px; }
+  #pickinfo .note { padding:8px 16px; font-size:11px; color:#e0a33e;
+                    max-width:40em; white-space:normal; line-height:1.35; }
+  .warn { color:#e0a33e; }
 </style>
 <div id="wrap">
   <div id="head">
-    <h1>__TITLE__</h1>
+    <div class="ident"><div class="kicker">RCSA · live inference</div><h1>__CROP__</h1></div>
     <div id="sub"></div>
   </div>
   <div id="stage">
     <canvas id="c"></canvas>
+    <div id="hint">drag to orbit · scroll to zoom</div>
     <div id="vid">
       <video id="v" muted playsinline autoplay loop></video>
       <canvas id="ov"></canvas>
@@ -145,7 +181,7 @@ PAGE = """<!doctype html>
     <input id="scrub" type="range" min="0" max="1" value="0" step="1">
     <span id="read"></span>
   </div>
-  <div id="pick"></div>
+  <div id="pick"><div class="btns"></div></div>
 </div>
 <script>
 const SCENES = __DATA__;
@@ -310,11 +346,11 @@ function tryPlay(){ vid.play().catch(()=>{playBtn.textContent='Play';}); }
 // chooses a flattering one. Some are parked stretches that map one frame's
 // worth of row, and those say so, because a demo that quietly skips its dull
 // cases is not evidence that it works on an arbitrary clip.
-const pick=document.getElementById('pick');
+const pick=document.querySelector('#pick .btns');
 const pickInfo=document.createElement('span'); pickInfo.id='pickinfo';
 if(SCENES.length>1){
   const b=document.createElement('button');
-  b.textContent='Random 3-second clip';
+  b.textContent='Random clip';
   b.onclick=()=>loadScene(SCENES.length<2?0:
     (SI+1+Math.floor(Math.random()*(SCENES.length-1)))%SCENES.length);
   pick.appendChild(b);
@@ -323,7 +359,7 @@ if(SCENES.length>1){
   n.onclick=()=>loadScene((SI+1)%SCENES.length);
   pick.appendChild(n);
 }
-pick.appendChild(pickInfo);
+document.getElementById('pick').appendChild(pickInfo);
 
 function loadScene(i){
   SI=i; D=SCENES[i];
@@ -331,16 +367,18 @@ function loadScene(i){
   detFrames=Object.keys(D.dets).map(Number).sort((a,b)=>a-b);
   buildLines();
   scrub.max=lastF; scrub.value=0;
-  document.getElementById('sub').innerHTML=D.sub;
-  pickInfo.innerHTML=(SCENES.length>1?('clip <b>'+(i+1)+'</b> of '+SCENES.length+
-    ' &nbsp;·&nbsp; '):'')+'starts at <b>t='+D.start_s.toFixed(1)+'s</b>'+
-    ' &nbsp;·&nbsp; <b>'+D.confirmed+'</b> plants'+
-    ' &nbsp;·&nbsp; '+D.travel.toFixed(2)+' frame widths of travel'+
-    ' &nbsp;·&nbsp; built at <b>'+D.fps_built.toFixed(0)+' fps</b> ('+
-    D.rt.toFixed(1)+'\u00d7 real time)'+
-    (D.parked?' &nbsp;·&nbsp; <span class="warn">rig parked here \u2014 the '+
-      'plants in view are still placed correctly, but the camera sweeps no new '+
-      'ground</span>':'');
+  const fld=(k,v)=>'<div class="f"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>';
+  document.getElementById('sub').innerHTML=D.stats.map(
+    s=>'<div class="stat"><div class="k">'+s[0]+'</div><div class="v'+
+       (s[2]?' warn':'')+'">'+s[1]+'</div></div>').join('');
+  pickInfo.innerHTML=
+    (SCENES.length>1?fld('Clip',(i+1)+' / '+SCENES.length):'')+
+    fld('Starts at','t='+D.start_s.toFixed(1)+'s')+
+    fld('Plants',D.confirmed)+
+    fld('Travel',D.travel.toFixed(2)+' fw')+
+    fld('Built at',D.fps_built.toFixed(0)+' fps ('+D.rt.toFixed(1)+'\u00d7)')+
+    (D.parked?'<div class="note">Rig parked for this window \u2014 plants in '+
+      'view are still placed correctly, but the camera sweeps no new ground.</div>':'');
   vid.src='data:video/mp4;base64,'+D.clip;
   vid.currentTime=0;
   tryPlay();
@@ -479,11 +517,17 @@ def scene(d: dict, clip_b64: str) -> dict:
 
     conf_n = sum(1 for p in d["plants"] if p["confirmed"])
     fps = d["clip"]["fps"]
-    sub = (f"<b>{conf_n} plants</b> from {d['clip']['frames']} frames of nadir "
-           f"video &nbsp;·&nbsp; built at <b>{t['fps']:.0f} fps</b>, "
-           f"{t['realtime_factor']:.1f}× real time on {fps:g} fps footage "
-           f"&nbsp;·&nbsp; <span class='warn'>height assumed, not measured</span>"
-           f"&nbsp;·&nbsp; drag to orbit, scroll to zoom")
+    # Labelled fields rather than one comma-spliced line. A run of facts
+    # separated by middots is unreadable at a glance and impossible to scan
+    # for the one number you want; real instruments give each its own slot.
+    stats = [
+        ("Plants", f"{conf_n}", False),
+        ("Source frames", f"{d['clip']['frames']}", False),
+        ("Built at", f"{t['fps']:.0f} fps", False),
+        ("Vs. real time", f"{t['realtime_factor']:.1f}x", False),
+        ("Footage", f"{fps:g} fps", False),
+        ("Height", "assumed", True),
+    ]
 
     return {
         "plants": plants,
@@ -496,7 +540,7 @@ def scene(d: dict, clip_b64: str) -> dict:
         "min_obs": d["min_observations"],
         "style": {"accent": ACCENT, "provisional": PROVISIONAL},
         "clip": clip_b64,
-        "sub": sub,
+        "stats": stats,
         "start_s": d["clip"]["start_s"],
         "seconds": d["clip"]["seconds"],
         "travel": d["clip"]["travel_frame_widths"],
@@ -512,7 +556,8 @@ def build(scenes: list[dict], crop: str, height_source: str, min_obs: int) -> st
     return (PAGE
             .replace("__DATA__", json.dumps(scenes, separators=(",", ":")))
             .replace("__TITLE__", f"{crop} — coarse 3D field, built as the clip plays")
-            .replace("__ACCENT__", ACCENT))
+            .replace("__ACCENT__", ACCENT)
+            .replace("__CROP__", crop))
 
 
 def render(payload: dict, out: Path, crf: int = CRF) -> Path:
